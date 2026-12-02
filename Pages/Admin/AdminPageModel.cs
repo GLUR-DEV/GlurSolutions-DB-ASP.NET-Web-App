@@ -43,6 +43,9 @@ public static class AdminValidation
     // Same rules as the picture check in the website's content.js: a full https:// address, or a plain path on the site.
     private static readonly Regex HttpsUrl = new(@"^https://[^\s""'()<>]+$", RegexOptions.IgnoreCase);
     private static readonly Regex RelativePath = new(@"^[\w\-./]+$");
+    // Same rules as changelogContainer() in the website's worker.js: a blob container address with nothing after the container.
+    private static readonly Regex BlobContainerUrl =
+        new(@"^(?i:https://[a-z0-9]{3,24}\.blob\.core\.windows\.net)/[a-z0-9][a-z0-9-]{1,61}[a-z0-9]/?$");
 
     /// <summary>Empty is fine (the website shows a placeholder). Otherwise it must be a safe picture address.</summary>
     public static bool ImagePathOk(string? path)
@@ -57,6 +60,14 @@ public static class AdminValidation
         string.IsNullOrWhiteSpace(url) || HttpsUrl.IsMatch(url.Trim());
 
     public const string LinkMessage = "Use a full https:// address, or leave it empty to hide the button.";
+
+    /// <summary>Empty is fine (the button is hidden). Otherwise the address of a blob container, with no folder, file or
+    /// "?..." key after it (the address is copied into the public snapshot files).</summary>
+    public static bool ChangelogContainerOk(string? url) =>
+        string.IsNullOrWhiteSpace(url) || BlobContainerUrl.IsMatch(url.Trim());
+
+    public const string ChangelogContainerMessage =
+        "Use a container address like https://account.blob.core.windows.net/container, or leave it empty to hide the button.";
 
     public const string ImagePathMessage =
         "Use a full https:// address (for example from Azure Blob Storage), or leave it empty for the placeholder.";

@@ -8,7 +8,7 @@ The website itself lives in a separate repository: [Portfolio-Website](https://g
 
 - **Edits site content** in a protected `/admin` area: projects, skills, slideshows, slides and the side-panel notes.
 - **Publishes snapshots** to Blob Storage after every save (`technologies.json`, `projects.json` and one `project-<slug>.json` per published project).
-- **Controls each project's buttons.** Every project has an optional **Go to live site** address and an optional **See the design notes** address. An empty box hides that button on the site.
+- **Controls each project's buttons.** Every project has an optional **Go to live site** address and an optional **See version history** address (a changelog container address). An empty box hides that button on the site.
 - **Protects the admin** with four independent checks: Cloudflare Access, a secret header from the Cloudflare Worker, the app's own password login, and a locked-down session.
 - **Keeps the database asleep** when nobody is editing, so Azure SQL serverless can auto-pause and visitors cause no database use at all.
 
@@ -42,14 +42,14 @@ There are three paths through the system:
 | Page | What it does |
 | --- | --- |
 | Projects | List of projects with status, counts and last update. Publish, unpublish and delete are immediate actions, not part of any Save. |
-| Project editor, Details tab | Title, slug, short description, summary, card picture, **Buttons** (live site and design notes addresses), details panel (role, tools, timeframe), skills, sort order and published switch. |
+| Project editor, Details tab | Title, slug, short description, summary, card picture, **Buttons** (live site and changelog container addresses), details panel (role, tools, timeframe), skills, sort order and published switch. |
 | Slideshows and slides | The slideshows of a project (normally one *Process* and one *Improvement*) and their slides, each with a stage label, title, caption and picture. |
 | Side-panel notes | The one-line *Feedback* and *What improved* notes shown beside the slideshows. |
 | Skills | The skill pills and card tags. One Save for every row, with a Delete checkbox. A skill still used by a project cannot be deleted. |
 
 Every list page saves as a batch: all rows are validated first, and nothing is saved if one is invalid. One database save and one snapshot refresh follow, and the page warns you about unsaved changes when you leave.
 
-**Validation** matches the database limits and rejects bad input with a message. Slugs must be unique and use lower-case letters, numbers and single hyphens. Picture addresses must be a full `https://` address, a plain path on the site, or empty. Button addresses must be a full `https://` address or empty.
+**Validation** matches the database limits and rejects bad input with a message. Slugs must be unique and use lower-case letters, numbers and single hyphens. Picture addresses must be a full `https://` address, a plain path on the site, or empty. Button addresses must be a full `https://` address or empty. The changelog container address must be a blob container address like `https://account.blob.core.windows.net/container` with no folder, file or query after it, or empty; the container holds files named `CHANGELOG-vX-Y-Z.md` and its anonymous access level must be "Container".
 
 ## Data model
 
@@ -60,7 +60,7 @@ Technology ──< ProjectTechnology >── Project ──< Slideshow ──< S
 
 | Table | Key fields and limits |
 | --- | --- |
-| Projects | Slug (unique, 80), Title (120), ShortDescription (300), Summary (1000), CoverImagePath, CoverAlt, Role, Tools, Timeframe, **LiveSiteUrl, DesignNotesUrl**, SortOrder, IsPublished, UpdatedUtc. Index on IsPublished and SortOrder. |
+| Projects | Slug (unique, 80), Title (120), ShortDescription (300), Summary (1000), CoverImagePath, CoverAlt, Role, Tools, Timeframe, **LiveSiteUrl, ChangelogUrl**, SortOrder, IsPublished, UpdatedUtc. Index on IsPublished and SortOrder. |
 | Technologies | Key (unique, 40, lower-case words joined by hyphens), Label (60), SortOrder |
 | ProjectTechnologies | Many-to-many link between Projects and Technologies |
 | Slideshows | Kind (`Process` or `Improvement`, stored as text), Heading (120), SortOrder |
@@ -176,7 +176,7 @@ Never commit secrets. Use user-secrets locally and Azure App Service settings in
 - **Create a migration** after changing an entity: `dotnet ef migrations add <Name>`, then commit the generated files in `Data/Migrations/`.
 - **Seeding** is off by default and only runs when `Seed:Enabled` is true and no projects exist, so deleted placeholders never reappear.
 
-Migrations so far: `InitialCreate` (the six tables) and `AddProjectLinks` (adds `LiveSiteUrl` and `DesignNotesUrl` to Projects).
+Migrations so far: `InitialCreate` (the six tables) and `AddProjectLinks` (adds `LiveSiteUrl` and `ChangelogUrl` to Projects).
 
 ## Azure SQL serverless behaviour
 

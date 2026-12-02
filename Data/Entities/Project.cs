@@ -28,8 +28,9 @@ public class Project
     /// <summary>Where the "Go to live site" button leads. Empty hides the button.</summary>
     public string? LiveSiteUrl { get; set; }
 
-    /// <summary>Where the "See the design notes" button leads. Empty hides the button.</summary>
-    public string? DesignNotesUrl { get; set; }
+    /// <summary>The Azure Blob container holding this project's CHANGELOG-vX-Y-Z.md files. The website lists them
+    /// behind its "See version history" button. Empty hides the button.</summary>
+    public string? ChangelogUrl { get; set; }
 
     /// <summary>Lower numbers appear first.</summary>
     public int SortOrder { get; set; }
