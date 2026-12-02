@@ -30,6 +30,9 @@ namespace GlurSolutions.Web.Data.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("ChangelogUrl")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("CoverAlt")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
@@ -37,9 +40,6 @@ namespace GlurSolutions.Web.Data.Migrations
                     b.Property<string>("CoverImagePath")
                         .HasMaxLength(260)
                         .HasColumnType("nvarchar(260)");
-
-                    b.Property<string>("DesignNotesUrl")
-                        .HasColumnType("nvarchar(max)");
 
                     b.Property<bool>("IsPublished")
                         .HasColumnType("bit");

@@ -54,9 +54,10 @@ else
           <span asp-validation-for="Input.LiveSiteUrl"></span>
         </div>
         <div class="field">
-          <label asp-for="Input.DesignNotesUrl">See the design notes: address</label>
-          <input asp-for="Input.DesignNotesUrl" type="url" maxlength="500" placeholder="https://..." />
-          <span asp-validation-for="Input.DesignNotesUrl"></span>
+          <label asp-for="Input.ChangelogUrl">See version history: changelog container address</label>
+          <input asp-for="Input.ChangelogUrl" type="url" maxlength="500" placeholder="https://account.blob.core.windows.net/container" />
+          <span asp-validation-for="Input.ChangelogUrl"></span>
+          <div class="muted">The container holding files named CHANGELOG-v1-5-20.md. Its anonymous access level must be "Container".</div>
         </div>
       </div>
     </div>
