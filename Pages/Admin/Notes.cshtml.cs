@@ -15,7 +15,6 @@ public class NotesModel(AppDbContext db) : AdminPageModel
         public NoteKind Kind { get; set; }
         public string? Heading { get; set; }
         public string? Body { get; set; }
-        public int SortOrder { get; set; }
         public bool Delete { get; set; }
     }
 
@@ -34,7 +33,7 @@ public class NotesModel(AppDbContext db) : AdminPageModel
             .OrderBy(n => n.Kind).ThenBy(n => n.SortOrder).ThenBy(n => n.Id)
             .ToListAsync();
 
-        Rows = notes.Select(n => new NoteRow { Id = n.Id, Kind = n.Kind, Heading = n.Heading, Body = n.Body, SortOrder = n.SortOrder }).ToList();
+        Rows = notes.Select(n => new NoteRow { Id = n.Id, Kind = n.Kind, Heading = n.Heading, Body = n.Body }).ToList();
         return Page();
     }
 
@@ -49,10 +48,11 @@ public class NotesModel(AppDbContext db) : AdminPageModel
         var toChange = new List<(ProjectNote Note, NoteKind Kind, string Heading, string Body, int Sort)>();
         var toRemove = new List<ProjectNote>();
 
-        var position = 0;
+        var positions = new Dictionary<NoteKind, int>();   // row numbers within each panel, for the messages
+        var nextSort = 0;   // the order on the page is the saved order (Feedback panel first, then Improved): 1, 2, 3 ...
         foreach (var row in Rows)
         {
-            position++;
+            var position = positions[row.Kind] = positions.GetValueOrDefault(row.Kind) + 1;
             ProjectNote? current = null;
             if (row.Id != 0 && !byId.TryGetValue(row.Id, out current)) continue;   // already gone (or not this project's)
 
@@ -68,17 +68,17 @@ public class NotesModel(AppDbContext db) : AdminPageModel
 
             if (string.IsNullOrEmpty(heading) || heading.Length > 80)
             {
-                Errors.Add($"Note {position}: enter a heading of up to 80 characters.");
+                Errors.Add($"{row.Kind} note {position}: enter a heading of up to 80 characters.");
                 continue;
             }
             if (string.IsNullOrEmpty(body) || body.Length > 400)
             {
-                Errors.Add($"Note {position} (\"{heading}\"): enter text of up to 400 characters.");
+                Errors.Add($"{row.Kind} note {position} (\"{heading}\"): enter text of up to 400 characters.");
                 continue;
             }
 
-            if (current is null) toAdd.Add((row.Kind, heading, body, row.SortOrder));
-            else toChange.Add((current, row.Kind, heading, body, row.SortOrder));
+            if (current is null) toAdd.Add((row.Kind, heading, body, ++nextSort));
+            else toChange.Add((current, row.Kind, heading, body, ++nextSort));
         }
 
         if (Errors.Count > 0) return Page();   // nothing saved; the form keeps what was typed

@@ -30,7 +30,6 @@ public class ProjectModel(AppDbContext db) : AdminPageModel
         [StringLength(500)] public string? LiveSiteUrl { get; set; }
         [StringLength(500)] public string? ChangelogUrl { get; set; }
 
-        public int SortOrder { get; set; }
         public bool IsPublished { get; set; }
     }
 
@@ -51,8 +50,7 @@ public class ProjectModel(AppDbContext db) : AdminPageModel
 
         if (id is null)
         {
-            var highest = await db.Projects.MaxAsync(p => (int?)p.SortOrder) ?? 0;
-            Input = new InputModel { SortOrder = highest + 1 };
+            Input = new InputModel();
             return Page();
         }
 
@@ -68,7 +66,7 @@ public class ProjectModel(AppDbContext db) : AdminPageModel
             Summary = project.Summary, CoverImagePath = project.CoverImagePath, CoverAlt = project.CoverAlt,
             Role = project.Role, Tools = project.Tools, Timeframe = project.Timeframe,
             LiveSiteUrl = project.LiveSiteUrl, ChangelogUrl = project.ChangelogUrl,
-            SortOrder = project.SortOrder, IsPublished = project.IsPublished
+            IsPublished = project.IsPublished
         };
         SelectedTechnologyIds = project.ProjectTechnologies.Select(pt => pt.TechnologyId).ToList();
         await LoadCountsAsync(project.Id);
@@ -99,7 +97,9 @@ public class ProjectModel(AppDbContext db) : AdminPageModel
         Project project;
         if (id is null)
         {
-            project = new Project();
+            // A new project goes to the bottom of the list; drag it into place on the Projects page
+            var highest = await db.Projects.MaxAsync(p => (int?)p.SortOrder) ?? 0;
+            project = new Project { SortOrder = highest + 1 };
             db.Projects.Add(project);
         }
         else
@@ -122,7 +122,6 @@ public class ProjectModel(AppDbContext db) : AdminPageModel
         project.Timeframe = AdminValidation.Clean(Input.Timeframe);
         project.LiveSiteUrl = AdminValidation.Clean(Input.LiveSiteUrl);
         project.ChangelogUrl = AdminValidation.Clean(Input.ChangelogUrl);
-        project.SortOrder = Input.SortOrder;
         project.IsPublished = Input.IsPublished;
 
         // Skills: add the newly ticked ones, remove the unticked ones (ignoring ids that don't exist)

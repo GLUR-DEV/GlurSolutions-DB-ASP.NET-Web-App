@@ -74,9 +74,15 @@
       };
       document.querySelectorAll('textarea[maxlength]').forEach(updateCount);
 
-      // Number the rows again after one is added or removed
+      // Number the rows again after one is added, removed or moved (each sortable list counts from 1)
+      const rowsOf = list => Array.from(list.children).filter(c => c.hasAttribute('data-row'));
       const renumber = () => {
-        document.querySelectorAll('[data-row] .row-no').forEach((badge, i) => { badge.textContent = i + 1; });
+        document.querySelectorAll('[data-sortable]').forEach(list => {
+          rowsOf(list).forEach((row, i) => {
+            const badge = row.querySelector('.row-no');
+            if (badge) badge.textContent = i + 1;
+          });
+        });
       };
 
       // Picture preview: show the picture when the address is a full https:// link
@@ -112,6 +118,90 @@
           if (dirty && !submitting) { e.preventDefault(); e.returnValue = ''; }
         });
       }
+
+      // Drag to reorder: hold the grip (mouse, finger or pen) and move the row up or down; the order on the page is the
+      // order that gets saved. With the grip focused, the Up and Down arrow keys move the row too.
+      let drag = null;
+
+      const follow = () => {
+        const el = drag.el;
+        const place = () => {
+          const natural = el.getBoundingClientRect().top - drag.ty;
+          drag.ty = drag.y - drag.grab - natural;
+          el.style.transform = 'translateY(' + drag.ty + 'px)';
+        };
+        place();
+        for (let guard = 0; guard < 50; guard++) {
+          const rows = rowsOf(drag.list);
+          const at = rows.indexOf(el);
+          const box = el.getBoundingClientRect();
+          const centre = box.top + box.height / 2;
+          const above = rows[at - 1];
+          const below = rows[at + 1];
+          const a = above && above.getBoundingClientRect();
+          const b = below && below.getBoundingClientRect();
+          if (above && centre < a.top + a.height / 2) el.after(above);
+          else if (below && centre > b.top + b.height / 2) el.before(below);
+          else break;
+          place();
+        }
+      };
+
+      const tick = () => {
+        if (!drag) return;
+        if (drag.y < 90) window.scrollBy(0, -14);
+        else if (drag.y > window.innerHeight - 150) window.scrollBy(0, 14);
+        follow();
+        drag.raf = requestAnimationFrame(tick);
+      };
+
+      document.addEventListener('pointerdown', e => {
+        const grip = e.target.closest('[data-grip]');
+        if (!grip || drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+        const el = grip.closest('[data-row]');
+        const list = el && el.closest('[data-sortable]');
+        if (!list) return;
+        e.preventDefault();
+        grip.focus({ preventScroll: true });
+        drag = { el, list, id: e.pointerId, y: e.clientY, ty: 0, start: rowsOf(list).indexOf(el),
+                 grab: e.clientY - el.getBoundingClientRect().top, raf: 0 };
+        el.classList.add('is-dragging');
+        document.body.classList.add('is-sorting');
+        drag.raf = requestAnimationFrame(tick);
+      });
+      document.addEventListener('pointermove', e => {
+        if (drag && e.pointerId === drag.id) drag.y = e.clientY;
+      });
+      const endDrag = e => {
+        if (!drag || e.pointerId !== drag.id) return;
+        const { el, list, start, raf } = drag;
+        cancelAnimationFrame(raf);
+        el.style.transform = '';
+        el.classList.remove('is-dragging');
+        document.body.classList.remove('is-sorting');
+        drag = null;
+        renumber();
+        if (rowsOf(list).indexOf(el) !== start) markDirty();
+      };
+      document.addEventListener('pointerup', endDrag);
+      document.addEventListener('pointercancel', endDrag);
+
+      document.addEventListener('keydown', e => {
+        const grip = e.target.closest && e.target.closest('[data-grip]');
+        if (!grip || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+        const el = grip.closest('[data-row]');
+        const list = el && el.closest('[data-sortable]');
+        if (!list) return;
+        e.preventDefault();
+        const rows = rowsOf(list);
+        const at = rows.indexOf(el);
+        if (e.key === 'ArrowUp' && rows[at - 1]) rows[at - 1].before(el);
+        else if (e.key === 'ArrowDown' && rows[at + 1]) rows[at + 1].after(el);
+        else return;
+        grip.focus();
+        renumber();
+        markDirty();
+      });
 
       // "Add another": copy the empty row at the bottom of the list, give it fresh field names and clear it
       document.addEventListener('click', e => {
