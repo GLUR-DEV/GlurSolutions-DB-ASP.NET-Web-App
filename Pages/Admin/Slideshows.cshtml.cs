@@ -14,7 +14,6 @@ public class SlideshowsModel(AppDbContext db) : AdminPageModel
         public int Id { get; set; }              // 0 = a new slideshow
         public SlideshowKind Kind { get; set; }
         public string? Heading { get; set; }
-        public int SortOrder { get; set; }
         public bool Delete { get; set; }
     }
 
@@ -34,10 +33,10 @@ public class SlideshowsModel(AppDbContext db) : AdminPageModel
         var items = await db.Slideshows.AsNoTracking()
             .Where(s => s.ProjectId == projectId)
             .OrderBy(s => s.SortOrder).ThenBy(s => s.Id)
-            .Select(s => new { s.Id, s.Kind, s.Heading, s.SortOrder, Count = s.Slides.Count })
+            .Select(s => new { s.Id, s.Kind, s.Heading, Count = s.Slides.Count })
             .ToListAsync();
 
-        Rows = items.Select(s => new SlideshowRow { Id = s.Id, Kind = s.Kind, Heading = s.Heading, SortOrder = s.SortOrder }).ToList();
+        Rows = items.Select(s => new SlideshowRow { Id = s.Id, Kind = s.Kind, Heading = s.Heading }).ToList();
         SlideCounts = items.ToDictionary(s => s.Id, s => s.Count);
         return Page();
     }
@@ -58,6 +57,7 @@ public class SlideshowsModel(AppDbContext db) : AdminPageModel
         var toRemove = new List<Slideshow>();
 
         var position = 0;
+        var nextSort = 0;   // the order on the page is the saved order: 1, 2, 3 ...
         foreach (var row in Rows)
         {
             position++;
@@ -79,8 +79,8 @@ public class SlideshowsModel(AppDbContext db) : AdminPageModel
                 continue;
             }
 
-            if (current is null) toAdd.Add((row.Kind, heading, row.SortOrder));
-            else toChange.Add((current, row.Kind, heading, row.SortOrder));
+            if (current is null) toAdd.Add((row.Kind, heading, ++nextSort));
+            else toChange.Add((current, row.Kind, heading, ++nextSort));
         }
 
         if (Errors.Count > 0) return Page();   // nothing saved; the form keeps what was typed

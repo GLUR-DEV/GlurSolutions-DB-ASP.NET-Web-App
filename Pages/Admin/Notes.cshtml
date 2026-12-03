@@ -7,15 +7,15 @@
     ViewData["ProjectId"] = Model.ProjectId;
     ViewData["ProjectTab"] = "notes";
     ViewData["LiveSlug"] = Model.ProjectSlug;
-    var blank = new NotesModel.NoteRow { SortOrder = Model.Rows.Count + 1 };
-    var all = Model.Rows.Concat(new[] { blank }).ToList();
+    var panels = new[] { (Kind: NoteKind.Feedback, Key: "feedback", Label: "Feedback"), (Kind: NoteKind.Improved, Key: "improved", Label: "Improved") };
+    var index = 0;   // one running number so every field name on the page is unique
 }
 <p class="crumb"><a asp-page="Index">Projects</a> &rsaquo; <a asp-page="Project" asp-route-id="@Model.ProjectId">@Model.ProjectTitle</a> &rsaquo; Notes</p>
 <div class="head">
   <h1>Side-panel notes</h1>
 </div>
 <partial name="_ProjectTabs" />
-<p class="lede">Each note is a bold heading plus one sentence. <strong>Feedback</strong> notes appear beside the first slideshow, <strong>Improved</strong> notes ("What improved") beside the second. Edit the rows, then press <strong>Save notes</strong> once.</p>
+<p class="lede">Each note is a bold heading plus one sentence. Use the slider to switch between the <strong>Feedback</strong> notes (beside the first slideshow) and the <strong>Improved</strong> notes ("What improved", beside the second). <strong>Drag a note by its handle</strong> (or focus the handle and use the Up and Down arrow keys) to set its order within its panel. Edit the notes, then press <strong>Save notes</strong> once.</p>
 
 @if (Model.Errors.Count > 0)
 {
@@ -25,41 +25,56 @@
   </div>
 }
 
+
+<div class="seg" role="radiogroup" aria-label="Which panel's notes to edit">
+  <input type="radio" name="panel" id="panel-feedback" value="feedback" checked />
+  <label for="panel-feedback">Feedback</label>
+  <input type="radio" name="panel" id="panel-improved" value="improved" />
+  <label for="panel-improved">Improved</label>
+</div>
+
 <form method="post" id="editor" data-confirm="Delete the notes marked for deletion? This cannot be undone.">
-  <div id="rows">
-  @for (var i = 0; i < all.Count; i++)
+  @foreach (var panel in panels)
   {
-    var r = all[i];
-    <div class="row-card" data-row @(r.Id == 0 ? "data-new" : "data-existing")>
-      <input type="hidden" name="Rows.index" value="@i" />
-      <input type="hidden" name="Rows[@i].Id" value="@r.Id" />
-      <div class="row-head">
-        <span class="row-no">@(i + 1)</span>
-        <span class="row-title" data-empty="New note">@(string.IsNullOrWhiteSpace(r.Heading) ? "New note" : r.Heading)</span>
-        <span class="grow"></span>
-        <button type="button" class="btn btn--ghost btn--sm" data-remove-row hidden>Remove</button>
-        <label class="del"><input type="checkbox" class="del-box" name="Rows[@i].Delete" value="true" /> Delete</label>
-      </div>
-      <div class="grid">
-        <div class="field">
-          <label>Panel</label>
-          <select name="Rows[@i].Kind">
-            @foreach (var k in Enum.GetValues<NoteKind>())
-            {
-              <option value="@k" selected="@(r.Kind == k)">@k</option>
-            }
-          </select>
+    var rows = Model.Rows.Where(n => n.Kind == panel.Kind && (n.Id != 0 || !string.IsNullOrWhiteSpace(n.Heading) || !string.IsNullOrWhiteSpace(n.Body))).Concat(new[] { new NotesModel.NoteRow { Kind = panel.Kind } }).ToList();
+    <div id="rows-@panel.Key" data-sortable data-panel="@panel.Key" hidden="@(panel.Key != "feedback")">
+    @for (var n = 0; n < rows.Count; n++)
+    {
+      var r = rows[n];
+      var i = index++;
+      <div class="row-card" data-row @(r.Id == 0 ? "data-new" : "data-existing")>
+        <input type="hidden" name="Rows.index" value="@i" />
+        <input type="hidden" name="Rows[@i].Id" value="@r.Id" />
+        <input type="hidden" name="Rows[@i].Kind" value="@panel.Kind" />
+        <div class="row-head">
+          <button type="button" class="grip" data-grip aria-label="Move this note (drag, or use the Up and Down arrow keys)"></button>
+          <span class="row-no">@(n + 1)</span>
+          <span class="row-title" data-empty="New note">@(string.IsNullOrWhiteSpace(r.Heading) ? "New note" : r.Heading)</span>
+          <span class="grow"></span>
+          <button type="button" class="btn btn--ghost btn--sm" data-remove-row hidden>Remove</button>
+          <label class="del"><input type="checkbox" class="del-box" name="Rows[@i].Delete" value="true" /> Delete</label>
         </div>
         <div class="field"><label>Heading</label><input type="text" name="Rows[@i].Heading" value="@r.Heading" maxlength="80" placeholder="Navigation" /></div>
-        <div class="field"><label>Sort order</label><input type="number" name="Rows[@i].SortOrder" value="@r.SortOrder" /></div>
+        <div class="field">
+          <label>Text</label>
+          <textarea name="Rows[@i].Body" rows="2" maxlength="400">@r.Body</textarea>
+          <span class="count"></span>
+        </div>
       </div>
-      <div class="field">
-        <label>Text</label>
-        <textarea name="Rows[@i].Body" rows="2" maxlength="400">@r.Body</textarea>
-        <span class="count"></span>
-      </div>
+    }
     </div>
   }
-  </div>
-  <button type="button" class="btn btn--ghost add-row" data-add="#rows">+ Add another note</button>
+  <button type="button" class="btn btn--ghost add-row" id="add-note" data-add="#rows-feedback">+ Add another feedback note</button>
 </form>
+
+<script>
+  (() => {
+    const add = document.getElementById('add-note');
+    const show = which => {
+      document.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== which; });
+      add.dataset.add = '#rows-' + which;
+      add.textContent = '+ Add another ' + which + ' note';
+    };
+    document.querySelectorAll('input[name=panel]').forEach(r => r.addEventListener('change', () => { if (r.checked) show(r.value); }));
+  })();
+</script>

@@ -41,11 +41,11 @@ There are three paths through the system:
 
 | Page | What it does |
 | --- | --- |
-| Projects | List of projects with status, counts and last update. Publish, unpublish and delete are immediate actions, not part of any Save. |
-| Project editor, Details tab | Title, slug, short description, summary, card picture, **Buttons** (live site and changelog container addresses), details panel (role, tools, timeframe), skills, sort order and published switch. |
-| Slideshows and slides | The slideshows of a project (normally one *Process* and one *Improvement*) and their slides, each with a stage label, title, caption and picture. |
-| Side-panel notes | The one-line *Feedback* and *What improved* notes shown beside the slideshows. |
-| Skills | The skill pills and card tags. One Save for every row, with a Delete checkbox. A skill still used by a project cannot be deleted. |
+| Projects | List of projects with status, counts and last update. Drag a project by its handle (or use the Up and Down arrow keys on the handle) to change its order, then press Save order. Publish, unpublish and delete are immediate actions, not part of any Save. |
+| Project editor, Details tab | Title, slug, short description, summary, card picture, **Buttons** (live site and changelog container addresses), details panel (role, tools, timeframe), skills and published switch. |
+| Slideshows and slides | The slideshows of a project (normally one *Process* and one *Improvement*) and their slides, each with a stage label, title, caption and picture. Drag a slideshow or slide by its handle (or use the Up and Down arrow keys on the handle) to change its order. |
+| Side-panel notes | The one-line *Feedback* and *What improved* notes shown beside the slideshows. Switch between the two panels, drag a note by its handle (or use the Up and Down arrow keys on the handle) to set its order within its panel. |
+| Skills | The skill pills and card tags. Drag a skill by its handle (or use the Up and Down arrow keys on the handle) to set the order of the pills and tags. One Save for every row, with a Delete checkbox. A skill still used by a project cannot be deleted. |
 
 Every list page saves as a batch: all rows are validated first, and nothing is saved if one is invalid. One database save and one snapshot refresh follow, and the page warns you about unsaved changes when you leave.
 

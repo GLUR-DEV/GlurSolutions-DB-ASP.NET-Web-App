@@ -7,7 +7,7 @@
     ViewData["ProjectId"] = Model.ProjectId;
     ViewData["ProjectTab"] = "slideshows";
     ViewData["LiveSlug"] = Model.ProjectSlug;
-    var blank = new SlidesModel.SlideRow { SortOrder = Model.Rows.Count + 1 };
+    var blank = new SlidesModel.SlideRow();
     var all = Model.Rows.Concat(new[] { blank }).ToList();
 }
 <p class="crumb">
@@ -20,7 +20,7 @@
   <h1>@Model.SlideshowHeading</h1>
 </div>
 <partial name="_ProjectTabs" />
-<p class="lede">Slides play in sort order. The <strong>stage label</strong> is the text on the button under the picture. The picture must be hosted online (a full https:// address); leave it empty to show a grey placeholder. Edit as many slides as you like, then press <strong>Save slides</strong> once.</p>
+<p class="lede">Slides play in the order shown here: <strong>drag a slide by its handle</strong> (or focus the handle and use the Up and Down arrow keys) to move it. The <strong>stage label</strong> is the text on the button under the picture. The picture must be hosted online (a full https:// address); leave it empty to show a grey placeholder. Edit as many slides as you like, then press <strong>Save slides</strong> once.</p>
 
 @if (Model.Errors.Count > 0)
 {
@@ -31,7 +31,7 @@
 }
 
 <form method="post" id="editor" data-confirm="Delete the slides marked for deletion? This cannot be undone.">
-  <div id="rows">
+  <div id="rows" data-sortable>
   @for (var i = 0; i < all.Count; i++)
   {
     var r = all[i];
@@ -40,6 +40,7 @@
       <input type="hidden" name="Rows.index" value="@i" />
       <input type="hidden" name="Rows[@i].Id" value="@r.Id" />
       <div class="row-head">
+        <button type="button" class="grip" data-grip aria-label="Move this slide (drag, or use the Up and Down arrow keys)"></button>
         <span class="row-no">@(i + 1)</span>
         <span class="row-title" data-empty="New slide">@(string.IsNullOrWhiteSpace(r.StageLabel) ? "New slide" : r.StageLabel)</span>
         <span class="grow"></span>
@@ -62,7 +63,6 @@
           <div class="grid">
             <div class="field"><label>Stage label (button)</label><input type="text" name="Rows[@i].StageLabel" value="@r.StageLabel" maxlength="60" placeholder="Wireframe" /></div>
             <div class="field"><label>Title</label><input type="text" name="Rows[@i].Title" value="@r.Title" maxlength="120" /></div>
-            <div class="field"><label>Sort order</label><input type="number" name="Rows[@i].SortOrder" value="@r.SortOrder" /></div>
           </div>
           <div class="field">
             <label>Caption</label>

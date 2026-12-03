@@ -1,4 +1,5 @@
 using GlurSolutions.Web.Data;
+using GlurSolutions.Web.Data.Entities;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -6,7 +7,7 @@ namespace GlurSolutions.Web.Pages.Admin;
 
 public class AdminIndexModel(AppDbContext db) : AdminPageModel
 {
-    public record Row(int Id, string Slug, string Title, bool IsPublished, int SortOrder,
+    public record Row(int Id, string Slug, string Title, bool IsPublished,
         int Slideshows, int Slides, int Notes, DateTime UpdatedUtc);
 
     public List<Row> Projects { get; private set; } = [];
@@ -17,12 +18,46 @@ public class AdminIndexModel(AppDbContext db) : AdminPageModel
             .AsNoTracking()
             .OrderBy(p => p.SortOrder).ThenBy(p => p.Id)
             .Select(p => new Row(
-                p.Id, p.Slug, p.Title, p.IsPublished, p.SortOrder,
+                p.Id, p.Slug, p.Title, p.IsPublished,
                 p.Slideshows.Count,
                 p.Slideshows.SelectMany(s => s.Slides).Count(),
                 p.Notes.Count,
                 p.UpdatedUtc))
             .ToListAsync();
+    }
+
+    // Saves the order the projects were dragged into: the first one listed gets 1, the next 2, and so on.
+    public async Task<IActionResult> OnPostSaveOrderAsync(List<int> order)
+    {
+        var projects = await db.Projects.ToListAsync();
+        var byId = projects.ToDictionary(p => p.Id);
+
+        var ranked = new List<Project>();
+        var seen = new HashSet<int>();
+        foreach (var id in order)
+            if (byId.TryGetValue(id, out var project) && seen.Add(id)) ranked.Add(project);
+
+        // A project that was not on the submitted page (for example one added in another tab) keeps its place after the rest
+        ranked.AddRange(projects.Where(p => !seen.Contains(p.Id)).OrderBy(p => p.SortOrder).ThenBy(p => p.Id));
+
+        var changed = 0;
+        for (var i = 0; i < ranked.Count; i++)
+        {
+            if (ranked[i].SortOrder == i + 1) continue;
+            ranked[i].SortOrder = i + 1;
+            changed++;
+        }
+
+        if (changed == 0)
+        {
+            Flash("The order was already saved.");
+            return RedirectToPage();
+        }
+
+        await db.SaveChangesAsync();
+        await RefreshSnapshotAsync();
+        Flash("Saved the project order.");
+        return RedirectToPage();
     }
 
     // Publish or hide a project on the live website

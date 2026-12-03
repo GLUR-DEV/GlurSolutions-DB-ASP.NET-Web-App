@@ -88,6 +88,26 @@
   .row-card:has(.del-box:checked) .row-title { text-decoration:line-through; }
   .add-row { margin:4px 0 8px; }
 
+  /* ---------- Drag to reorder ---------- */
+  .grip { flex:none; display:inline-grid; place-items:center; width:30px; height:30px; padding:0; border:1px solid var(--border); border-radius:8px;
+          background:var(--bg-deep); color:var(--muted); cursor:grab; touch-action:none; user-select:none; -webkit-user-select:none; }
+  .grip::before { content:""; width:10px; height:16px; background:radial-gradient(circle, currentColor 1.5px, transparent 1.8px) 0 0 / 5px 5.34px; }
+  .grip:hover { color:var(--green); border-color:var(--green); }
+  .is-dragging { position:relative; z-index:15; border-color:var(--green); box-shadow:0 14px 34px rgba(0,0,0,.55); cursor:grabbing; }
+  .is-dragging .grip { cursor:grabbing; color:var(--green); border-color:var(--green); }
+  tr.is-dragging td { background:var(--surface-alt); }
+  body.is-sorting { user-select:none; -webkit-user-select:none; cursor:grabbing; }
+  .order { display:flex; align-items:center; gap:10px; }
+
+  /* ---------- Sliding toggle (Feedback / Improved) ---------- */
+  .seg { position:relative; display:inline-grid; grid-template-columns:1fr 1fr; padding:3px; margin:0 0 20px; background:var(--bg-deep); border:1px solid var(--border); border-radius:999px; }
+  .seg::before { content:""; position:absolute; top:3px; bottom:3px; left:3px; width:calc(50% - 3px); border-radius:999px; background:var(--green); transition:transform .2s ease; }
+  .seg:has(input[value=improved]:checked)::before { transform:translateX(100%); }
+  .seg input { position:absolute; opacity:0; pointer-events:none; }
+  .seg label { position:relative; z-index:1; margin:0; padding:8px 24px; text-align:center; white-space:nowrap; font-size:14px; font-weight:600; color:var(--muted); cursor:pointer; border-radius:999px; transition:color .2s; }
+  .seg input:checked + label { color:var(--green-ink); }
+  .seg:has(input:focus-visible) { outline:2px solid var(--green); outline-offset:2px; }
+
   /* ---------- Form controls ---------- */
   .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:0 16px; }
   .field { margin:0 0 14px; }

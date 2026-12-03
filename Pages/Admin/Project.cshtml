@@ -125,12 +125,8 @@ else
 
   <div class="card">
     <h2>Publishing</h2>
-    <p class="sub">Drafts are hidden from the website. Lowest sort number shows first.</p>
+    <p class="sub">Drafts are hidden from the website. To change where this project appears, drag it on the Projects page.</p>
     <div class="grid">
-      <div class="field">
-        <label asp-for="Input.SortOrder">Sort order (lowest first)</label>
-        <input asp-for="Input.SortOrder" type="number" />
-      </div>
       <div class="field">
         <label>Visibility</label>
         <label class="switch"><input asp-for="Input.IsPublished" type="checkbox" /> Published (visible on glursolutions.com)</label>

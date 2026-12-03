@@ -13,7 +13,6 @@ public class TechnologiesModel(AppDbContext db) : AdminPageModel
         public int Id { get; set; }              // 0 = a new skill
         public string? Label { get; set; }
         public string? Key { get; set; }
-        public int SortOrder { get; set; }
         public bool Delete { get; set; }
     }
 
@@ -27,10 +26,10 @@ public class TechnologiesModel(AppDbContext db) : AdminPageModel
         var items = await db.Technologies
             .AsNoTracking()
             .OrderBy(t => t.SortOrder).ThenBy(t => t.Id)
-            .Select(t => new { t.Id, t.Key, t.Label, t.SortOrder, Count = t.ProjectTechnologies.Count })
+            .Select(t => new { t.Id, t.Key, t.Label, Count = t.ProjectTechnologies.Count })
             .ToListAsync();
 
-        Rows = items.Select(t => new SkillRow { Id = t.Id, Key = t.Key, Label = t.Label, SortOrder = t.SortOrder }).ToList();
+        Rows = items.Select(t => new SkillRow { Id = t.Id, Key = t.Key, Label = t.Label }).ToList();
         Uses = items.ToDictionary(t => t.Id, t => t.Count);
     }
 
@@ -49,6 +48,7 @@ public class TechnologiesModel(AppDbContext db) : AdminPageModel
         var toRemove = new List<Technology>();
 
         var position = 0;
+        var nextSort = 0;   // the order on the page is the saved order: 1, 2, 3 ...
         foreach (var row in Rows)
         {
             position++;
@@ -87,8 +87,8 @@ public class TechnologiesModel(AppDbContext db) : AdminPageModel
                 continue;
             }
 
-            if (current is null) toAdd.Add((key, label, row.SortOrder));
-            else toChange.Add((current, key, label, row.SortOrder));
+            if (current is null) toAdd.Add((key, label, ++nextSort));
+            else toChange.Add((current, key, label, ++nextSort));
         }
 
         if (Errors.Count > 0) return Page();   // nothing saved; the form keeps what was typed

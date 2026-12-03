@@ -17,8 +17,8 @@ public class SlidesModel(AppDbContext db) : AdminPageModel
         public string? Caption { get; set; }
         public string? ImagePath { get; set; }
         public string? ImageAlt { get; set; }
-        public int SortOrder { get; set; }
         public bool Delete { get; set; }
+        public int SortOrder { get; set; }   // filled in on save from the row's position, never posted
     }
 
     [BindProperty] public List<SlideRow> Rows { get; set; } = [];
@@ -41,7 +41,7 @@ public class SlidesModel(AppDbContext db) : AdminPageModel
         Rows = slides.Select(s => new SlideRow
         {
             Id = s.Id, StageLabel = s.StageLabel, Title = s.Title, Caption = s.Caption,
-            ImagePath = s.ImagePath, ImageAlt = s.ImageAlt, SortOrder = s.SortOrder
+            ImagePath = s.ImagePath, ImageAlt = s.ImageAlt
         }).ToList();
         return Page();
     }
@@ -58,6 +58,7 @@ public class SlidesModel(AppDbContext db) : AdminPageModel
         var toRemove = new List<Slide>();
 
         var position = 0;
+        var nextSort = 0;   // the order on the page is the saved order: 1, 2, 3 ...
         foreach (var row in Rows)
         {
             position++;
@@ -80,6 +81,7 @@ public class SlidesModel(AppDbContext db) : AdminPageModel
                 continue;
             }
 
+            row.SortOrder = ++nextSort;
             if (current is null) toAdd.Add(row);
             else toChange.Add((current, row));
         }

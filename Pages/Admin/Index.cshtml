@@ -2,12 +2,13 @@
 @model AdminIndexModel
 @{
     ViewData["Title"] = "Projects";
+    if (Model.Projects.Count > 1) ViewData["SaveLabel"] = "Save order";
 }
 <div class="head">
   <h1>Projects</h1>
   <a class="btn btn--primary" asp-page="Project">+ New project</a>
 </div>
-<p class="lede">Only <strong>published</strong> projects appear on glursolutions.com, in order of the sort number (lowest first). New projects start as drafts.</p>
+<p class="lede">Only <strong>published</strong> projects appear on glursolutions.com, in the order shown here. <strong>Drag a project by its handle</strong> (or focus the handle and use the Up and Down arrow keys) to change its position, then press <strong>Save order</strong>. New projects start as drafts, at the bottom.</p>
 
 @if (Model.Projects.Count == 0)
 {
@@ -18,15 +19,24 @@
 }
 else
 {
+  <form method="post" id="editor" asp-page-handler="SaveOrder"></form>
   <table class="table">
     <thead>
       <tr><th>Order</th><th>Project</th><th>Status</th><th>Slideshows / slides / notes</th><th>Updated (UTC)</th><th></th></tr>
     </thead>
-    <tbody>
+    <tbody data-sortable>
+    @{ var place = 0; }
     @foreach (var p in Model.Projects)
     {
-      <tr>
-        <td>@p.SortOrder</td>
+      place++;
+      <tr data-row>
+        <td>
+          <div class="order">
+            <button type="button" class="grip" data-grip aria-label="Move @p.Title (drag, or use the Up and Down arrow keys)"></button>
+            <span class="row-no">@place</span>
+          </div>
+          <input type="hidden" name="order" value="@p.Id" form="editor" />
+        </td>
         <td>
           <a class="title" asp-page="Project" asp-route-id="@p.Id">@p.Title</a>
           <div class="muted">@p.Slug</div>
