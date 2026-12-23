@@ -186,11 +186,11 @@ Migrations so far: `InitialCreate` (the six tables) and `AddProjectLinks` (adds 
 
 ## Deployment
 
-`.github/workflows/master_glursolutions.yml` builds and deploys to the **GlurSolutions** Azure App Service (Production slot):
+`.github/workflows/master_glursolutions.yml` builds and deploys to the **glurstudios-admin** Azure App Service (Production slot):
 
-- **Trigger:** a push to `master`, or run manually (`workflow_dispatch`).
+- **Trigger:** a push to `main`, or run manually (`workflow_dispatch`).
 - **Build job** (`windows-latest`, .NET 10): `dotnet build` and `dotnet publish` in Release, then uploads the `.net-app` artifact.
-- **Deploy job:** signs in to Azure with a short-lived OIDC token (three `AZUREAPPSERVICE_*` GitHub secrets, no stored password), then deploys with `azure/webapps-deploy@v3`.
+- **Deploy job:** signs in to Azure with a short-lived OIDC token (the `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` GitHub secrets, no stored password), then deploys with `azure/webapps-deploy@v3`.
 
 ## Repository layout
 
