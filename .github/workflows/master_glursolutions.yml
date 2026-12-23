@@ -51,15 +51,15 @@ jobs:
       - name: Login to Azure
         uses: azure/login@v2
         with:
-          client-id: ${{ secrets.AZUREAPPSERVICE_CLIENTID_4B1FA327E5CF4889A0E34067110A5FA4 }}
-          tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_0B1EE323F90D415CB9834473915C097D }}
-          subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_7221B67C58E842CBA693F2AAA85A3AF3 }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       - name: Deploy to Azure Web App
         id: deploy-to-webapp
         uses: azure/webapps-deploy@v3
         with:
-          app-name: 'GlurSolutions'
+          app-name: 'glurstudios-admin'
           slot-name: 'Production'
           package: .
           
