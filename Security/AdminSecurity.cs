@@ -22,9 +22,10 @@ public static class AdminSecurity
 
     // The existing admin pages use inline styles and onclick="return confirm(...)", hence 'unsafe-inline'.
     // Later: move the confirms into one script file and drop 'unsafe-inline' from script-src.
+    // connect-src 'self' is for picture uploads on the Highlights page.
     private const string Csp =
         "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; " +
-        "img-src 'self' https: data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+        "img-src 'self' https: data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
     public static IServiceCollection AddAdminSecurity(this IServiceCollection services, IConfiguration config)
     {

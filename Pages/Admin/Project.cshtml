@@ -63,6 +63,13 @@ else
     </div>
 
     <div class="field">
+      <label asp-for="Input.Repository">GitHub repository</label>
+      <input asp-for="Input.Repository" type="text" maxlength="200" placeholder="GLUR-DEV/Portfolio-Website" />
+      <span asp-validation-for="Input.Repository"></span>
+      <div class="muted">The owner and name, or the full GitHub address. DevAssist's drafts reach this project through it. It is not shown on the website by itself, but release links on highlights include it.</div>
+    </div>
+
+    <div class="field">
       <label asp-for="Input.ShortDescription">Short description (the text on the card)</label>
       <input asp-for="Input.ShortDescription" type="text" maxlength="300" />
       <span asp-validation-for="Input.ShortDescription"></span>

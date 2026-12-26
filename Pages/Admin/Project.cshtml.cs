@@ -29,6 +29,7 @@ public class ProjectModel(AppDbContext db) : AdminPageModel
         [StringLength(80)] public string? Timeframe { get; set; }
         [StringLength(500)] public string? LiveSiteUrl { get; set; }
         [StringLength(500)] public string? ChangelogUrl { get; set; }
+        [StringLength(200)] public string? Repository { get; set; }
 
         public bool IsPublished { get; set; }
     }
@@ -65,7 +66,7 @@ public class ProjectModel(AppDbContext db) : AdminPageModel
             Slug = project.Slug, Title = project.Title, ShortDescription = project.ShortDescription,
             Summary = project.Summary, CoverImagePath = project.CoverImagePath, CoverAlt = project.CoverAlt,
             Role = project.Role, Tools = project.Tools, Timeframe = project.Timeframe,
-            LiveSiteUrl = project.LiveSiteUrl, ChangelogUrl = project.ChangelogUrl,
+            LiveSiteUrl = project.LiveSiteUrl, ChangelogUrl = project.ChangelogUrl, Repository = project.Repository,
             IsPublished = project.IsPublished
         };
         SelectedTechnologyIds = project.ProjectTechnologies.Select(pt => pt.TechnologyId).ToList();
@@ -84,6 +85,9 @@ public class ProjectModel(AppDbContext db) : AdminPageModel
             ModelState.AddModelError("Input.LiveSiteUrl", AdminValidation.LinkMessage);
         if (!AdminValidation.ChangelogContainerOk(Input.ChangelogUrl))
             ModelState.AddModelError("Input.ChangelogUrl", AdminValidation.ChangelogContainerMessage);
+        var repository = AdminValidation.CleanRepository(Input.Repository);
+        if (!AdminValidation.RepositoryOk(repository))
+            ModelState.AddModelError("Input.Repository", AdminValidation.RepositoryMessage);
         var ownId = id ?? 0;
         if (await db.Projects.AnyAsync(p => p.Slug == Input.Slug && p.Id != ownId))
             ModelState.AddModelError("Input.Slug", "Another project already uses that slug.");
@@ -122,6 +126,7 @@ public class ProjectModel(AppDbContext db) : AdminPageModel
         project.Timeframe = AdminValidation.Clean(Input.Timeframe);
         project.LiveSiteUrl = AdminValidation.Clean(Input.LiveSiteUrl);
         project.ChangelogUrl = AdminValidation.Clean(Input.ChangelogUrl);
+        project.Repository = repository;
         project.IsPublished = Input.IsPublished;
 
         // Skills: add the newly ticked ones, remove the unticked ones (ignoring ids that don't exist)

@@ -69,6 +69,23 @@ public static class AdminValidation
     public const string ChangelogContainerMessage =
         "Use a container address like https://account.blob.core.windows.net/container, or leave it empty to hide the button.";
 
+    // GitHub's own rules: owners use letters, numbers and hyphens; repository names also allow dots and underscores.
+    private static readonly Regex RepositoryName = new(@"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$");
+
+    /// <summary>Turns a pasted GitHub address into "owner/name". Returns the text unchanged when it is something else.</summary>
+    public static string? CleanRepository(string? text)
+    {
+        var value = Clean(text);
+        if (value is null) return null;
+        value = Regex.Replace(value, @"^https://(www\.)?github\.com/", "", RegexOptions.IgnoreCase).TrimEnd('/');
+        return value.EndsWith(".git", StringComparison.OrdinalIgnoreCase) ? value[..^4] : value;
+    }
+
+    /// <summary>Empty is fine. Otherwise "owner/name".</summary>
+    public static bool RepositoryOk(string? repository) => repository is null || RepositoryName.IsMatch(repository);
+
+    public const string RepositoryMessage = "Use the owner and name, like GLUR-DEV/Portfolio-Website, or leave it empty.";
+
     public const string ImagePathMessage =
         "Use a full https:// address (for example from Azure Blob Storage), or leave it empty for the placeholder.";
 

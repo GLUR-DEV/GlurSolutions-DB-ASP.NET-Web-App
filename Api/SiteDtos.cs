@@ -16,10 +16,18 @@ public record SlideshowDto(string Kind, string Heading, IReadOnlyList<SlideDto> 
 
 public record NoteDto(string Kind, string Heading, string Body);
 
+public record HighlightDto(
+    string Area, string Version, string Title, string Problem, string Fix, string? Result,
+    IReadOnlyList<string> Skills, string? LinkUrl, string? ImagePath, string? ImageAlt);
+
+public record MilestoneDto(DateOnly Date, string Version, string Text);
+
 public record ProjectDetailDto(
     string Slug, string Title, string ShortDescription, string? Summary,
     string? CoverImagePath, string? CoverAlt,
     string? Role, string? Tools, string? Timeframe, string? LiveSiteUrl, string? ChangelogUrl, DateTime UpdatedUtc,
     IReadOnlyList<TechnologyDto> Technologies,
     IReadOnlyList<SlideshowDto> Slideshows,
-    IReadOnlyList<NoteDto> Notes);
+    IReadOnlyList<NoteDto> Notes,
+    IReadOnlyList<HighlightDto> Highlights,      // the first one is the lead; empty until the first set is approved
+    IReadOnlyList<MilestoneDto> Milestones);     // oldest first

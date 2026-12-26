@@ -46,6 +46,16 @@ public class SiteDataBuilder(AppDbContext db)
                 p.Notes
                     .OrderBy(n => n.SortOrder)
                     .Select(n => new NoteDto(n.Kind.ToString(), n.Heading, n.Body))
+                    .ToList(),
+                p.Highlights
+                    .OrderBy(h => h.SortOrder)
+                    .Select(h => new HighlightDto(
+                        h.Area, h.Version, h.Title, h.Problem, h.Fix, h.Result,
+                        HighlightRules.Tags(h.Skills), h.LinkUrl, h.ImagePath, h.ImageAlt))
+                    .ToList(),
+                p.Milestones
+                    .OrderBy(m => m.SortOrder)
+                    .Select(m => new MilestoneDto(m.Date, m.Version, m.Text))
                     .ToList()))
             .AsSplitQuery()
             .FirstOrDefaultAsync(ct);
