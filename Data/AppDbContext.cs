@@ -88,8 +88,14 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.Result).HasMaxLength(300);
             e.Property(x => x.Skills).HasMaxLength(200);
             e.Property(x => x.LinkUrl).HasMaxLength(500);
+            e.Property(x => x.Key).HasMaxLength(20);
             e.Property(x => x.ImagePath).HasMaxLength(260);
+            e.Property(x => x.ImageFullPath).HasMaxLength(260);
             e.Property(x => x.ImageAlt).HasMaxLength(200);
+            e.Property(x => x.BeforeImagePath).HasMaxLength(260);
+            e.Property(x => x.BeforeImageFullPath).HasMaxLength(260);
+            e.Property(x => x.BeforeImageAlt).HasMaxLength(200);
+            e.Property(x => x.BeforeVersion).HasMaxLength(20);
             e.HasOne(x => x.Project).WithMany(p => p.Highlights)
                 .HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
         });

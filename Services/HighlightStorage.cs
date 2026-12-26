@@ -1,17 +1,22 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using Azure;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 
 namespace GlurSolutions.Web.Services;
 
-public record DraftFileInfo(string Name, DateTimeOffset? UploadedUtc);
+public record DraftFileInfo(string Name, DateTimeOffset? UploadedUtc)
+{
+    /// <summary>Retaken screenshots for highlights that are already here, rather than a draft of its own.</summary>
+    public bool IsPictureUpdate => HighlightStorage.IsPictureUpdate(Name);
+}
 
 /// <summary>
 /// The Azure Storage side of the Highlights page: DevAssist's draft files (private container), the list of versions in a
 /// project's changelogs, and uploaded pictures (public container).
 /// </summary>
-public class HighlightStorage(IConfiguration cfg, ILogger<HighlightStorage> log)
+public partial class HighlightStorage(IConfiguration cfg, ILogger<HighlightStorage> log)
 {
     public const string DraftContainer = "highlight-drafts";
     private const int MaxDraftBytes = 256 * 1024;
@@ -34,6 +39,62 @@ public class HighlightStorage(IConfiguration cfg, ILogger<HighlightStorage> log)
     public static bool BelongsTo(string? blobName, string repository) =>
         blobName is not null && blobName.StartsWith(Folder(repository), StringComparison.Ordinal)
         && blobName.EndsWith(".json", StringComparison.Ordinal) && blobName.IndexOf('/', Folder(repository).Length) < 0;
+
+    // ---------- A draft's pictures ----------
+    // They sit next to the draft file, in a folder with its name: draft "x.json" has "x/1-after.webp". On the review page a
+    // picture is "draft:x/1-after.webp". Only this strict form is accepted, so an address can never reach another folder.
+
+    [GeneratedRegex(@"^[A-Za-z0-9-]{1,80}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex DraftNamePattern();
+    [GeneratedRegex(@"^[a-z0-9-]{1,60}\.webp\z", RegexOptions.CultureInvariant)]
+    private static partial Regex PictureNamePattern();
+    [GeneratedRegex(@"^draft:([A-Za-z0-9-]{1,80}/[a-z0-9-]{1,60}\.webp)\z", RegexOptions.CultureInvariant)]
+    private static partial Regex DraftPicturePattern();
+
+    public static bool IsPictureUpdate(string? blobName) =>
+        blobName?[(blobName.LastIndexOf('/') + 1)..].StartsWith("pictures-", StringComparison.Ordinal) == true;
+
+    public static bool IsDraftPicture(string? address) => address is not null && DraftPicturePattern().IsMatch(address);
+
+    /// <summary>The review page's address for a picture of this draft, or null when one of the names is not allowed.</summary>
+    public static string? DraftPicture(string draftBlobName, string? pictureName)
+    {
+        var draft = Path.GetFileNameWithoutExtension(draftBlobName);
+        return pictureName is not null && DraftNamePattern().IsMatch(draft) && PictureNamePattern().IsMatch(pictureName)
+            ? $"draft:{draft}/{pictureName}" : null;
+    }
+
+    /// <summary>The addresses of the pictures that were uploaded with a draft. Null when storage could not be read.</summary>
+    public async Task<HashSet<string>?> ListDraftPicturesAsync(string draftBlobName)
+    {
+        try
+        {
+            var found = new HashSet<string>();
+            await foreach (var blob in Drafts().GetBlobsAsync(BlobTraits.None, BlobStates.None, PictureFolder(draftBlobName), default))
+                if (DraftPicture(draftBlobName, blob.Name[(blob.Name.LastIndexOf('/') + 1)..]) is { } address) found.Add(address);
+            return found;
+        }
+        catch (Exception ex) { log.LogWarning(ex, "A draft's pictures could not be listed"); return null; }
+    }
+
+    /// <summary>A picture that is still private. Null when it is missing, too large, not WebP or not readable.</summary>
+    public async Task<byte[]?> ReadDraftPictureAsync(string repository, string? address)
+    {
+        if (address is null || DraftPicturePattern().Match(address) is not { Success: true } match) return null;
+        try
+        {
+            using var download = (await Drafts().GetBlobClient(Folder(repository) + match.Groups[1].Value).DownloadStreamingAsync()).Value;
+            if (download.Details.ContentLength > MaxPictureBytes) return null;
+            using var buffer = new MemoryStream();
+            await download.Content.CopyToAsync(buffer);
+            var bytes = buffer.ToArray();
+            return IsWebp(bytes) ? bytes : null;
+        }
+        catch (RequestFailedException ex) when (ex.Status == 404) { return null; }
+        catch (Exception ex) { log.LogWarning(ex, "A draft picture could not be read"); return null; }
+    }
+
+    private static string PictureFolder(string draftBlobName) => draftBlobName[..^".json".Length] + "/";
 
     /// <summary>The drafts waiting for a repository, newest first. Null when storage could not be read.</summary>
     public async Task<List<DraftFileInfo>?> ListDraftsAsync(string repository)
@@ -67,8 +128,17 @@ public class HighlightStorage(IConfiguration cfg, ILogger<HighlightStorage> log)
     /// <summary>False when the file is still there; it then simply shows up in the list again.</summary>
     public async Task<bool> TryDeleteDraftAsync(string blobName)
     {
-        try { await Drafts().DeleteBlobIfExistsAsync(blobName); return true; }
+        try { await Drafts().DeleteBlobIfExistsAsync(blobName); }
         catch (Exception ex) { log.LogWarning(ex, "A highlight draft could not be deleted"); return false; }
+
+        // Its pictures go last: without the draft file nothing points to them, so one left behind is private and harmless
+        try
+        {
+            await foreach (var blob in Drafts().GetBlobsAsync(BlobTraits.None, BlobStates.None, PictureFolder(blobName), default))
+                await Drafts().DeleteBlobIfExistsAsync(blob.Name);
+        }
+        catch (Exception ex) { log.LogWarning(ex, "A draft's pictures could not all be deleted"); }
+        return true;
     }
 
     /// <summary>The versions with a CHANGELOG-vX-Y-Z.md file, read the way visitors read them (no key).

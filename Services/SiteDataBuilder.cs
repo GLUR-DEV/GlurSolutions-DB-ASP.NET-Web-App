@@ -51,7 +51,10 @@ public class SiteDataBuilder(AppDbContext db)
                     .OrderBy(h => h.SortOrder)
                     .Select(h => new HighlightDto(
                         h.Area, h.Version, h.Title, h.Problem, h.Fix, h.Result,
-                        HighlightRules.Tags(h.Skills), h.LinkUrl, h.ImagePath, h.ImageAlt))
+                        HighlightRules.Tags(h.Skills), h.LinkUrl,
+                        h.ImagePath, h.ImageFullPath, h.ImageAlt,
+                        h.BeforeVersion, h.BeforeImagePath, h.BeforeImageFullPath, h.BeforeImageAlt,
+                        h.SampleData, h.Key))
                     .ToList(),
                 p.Milestones
                     .OrderBy(m => m.SortOrder)

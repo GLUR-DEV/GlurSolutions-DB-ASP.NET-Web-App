@@ -1,0 +1,14 @@
+@* The files waiting in Azure on the Highlights page: drafts, and retaken pictures. *@
+@model HighlightsModel
+<ul class="files">
+  @foreach (var f in Model.Waiting!)
+  {
+    var what = f.IsPictureUpdate ? "Retaken pictures" : "Draft";
+    <li>
+      <span>@what, uploaded @(f.UploadedUtc?.UtcDateTime.ToString("d MMM yyyy, HH:mm")) UTC</span>
+      <span class="grow"></span>
+      <form method="post" asp-page-handler="Import" asp-route-projectId="@Model.Project.Id" class="inline"><input type="hidden" name="file" value="@f.Name" /><button type="submit" class="btn btn--sm">Import</button></form>
+      <form method="post" asp-page-handler="DeleteFile" asp-route-projectId="@Model.Project.Id" class="inline" onsubmit="return confirm('Delete this without importing it?')"><input type="hidden" name="file" value="@f.Name" /><button type="submit" class="btn btn--danger btn--sm">Delete</button></form>
+    </li>
+  }
+</ul>

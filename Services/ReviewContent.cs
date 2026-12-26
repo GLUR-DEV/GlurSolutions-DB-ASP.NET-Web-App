@@ -12,6 +12,9 @@ public class ReviewContent
     public string? FromVersion { get; set; }
     public string? ToVersion { get; set; }
 
+    /// <summary>Picture files imported into this draft (retaken screenshots), deleted together with the draft.</summary>
+    public List<string> PictureFiles { get; set; } = [];
+
     public List<HighlightRow> Highlights { get; set; } = [];
     public List<MilestoneRow> Milestones { get; set; } = [];
     public SuggestionSet Suggestions { get; set; } = new();
@@ -21,6 +24,7 @@ public class HighlightRow
 {
     public bool Keep { get; set; }
     public bool IsCurrent { get; set; }      // already approved, as opposed to a new suggestion
+    public string? Key { get; set; }         // see ProjectHighlight.Key
     public string? Area { get; set; }
     public string? Version { get; set; }
     public string? Title { get; set; }
@@ -29,15 +33,54 @@ public class HighlightRow
     public string? Result { get; set; }
     public string? Skills { get; set; }      // comma separated
     public string? LinkUrl { get; set; }
-    public string? ImagePath { get; set; }
-    public string? ImageAlt { get; set; }
-    public string? Why { get; set; }         // why DevAssist picked it; never published
 
-    public bool IsBlank => new[] { Area, Version, Title, Problem, Fix, Result, Skills, LinkUrl, ImagePath, ImageAlt }
+    // The pictures: "After" (or the only one), then "Before". Each has a close-up for the card and the whole screen.
+    // An address is public (https://...), or "draft:..." for a picture that is still in the private drafts container.
+    public string? ImagePath { get; set; }
+    public string? ImageFullPath { get; set; }
+    public string? ImageAlt { get; set; }
+    public string? BeforeVersion { get; set; }
+    public string? BeforeImagePath { get; set; }
+    public string? BeforeImageFullPath { get; set; }
+    public string? BeforeImageAlt { get; set; }
+    public bool SampleData { get; set; }
+
+    public string? Why { get; set; }         // why DevAssist picked it; never published
+    public string? PictureNote { get; set; } // why DevAssist could not take a picture; never published
+
+    public bool IsBlank => new[] { Area, Version, Title, Problem, Fix, Result, Skills, LinkUrl, ImagePath, ImageAlt, BeforeImagePath, BeforeImageAlt }
         .All(string.IsNullOrWhiteSpace);
 
+    public IEnumerable<string?> PicturePaths => [ImagePath, ImageFullPath, BeforeImagePath, BeforeImageFullPath];
+
+    /// <summary>Swaps picture addresses, for example private ones for the public copies.</summary>
+    public void ReplacePictures(Func<string?, string?> change)
+    {
+        ImagePath = change(ImagePath);
+        ImageFullPath = change(ImageFullPath);
+        BeforeImagePath = change(BeforeImagePath);
+        BeforeImageFullPath = change(BeforeImageFullPath);
+    }
+
+    /// <summary>Takes over the pictures of another row and everything that describes them.</summary>
+    public void TakePictures(HighlightRow from)
+    {
+        (ImagePath, ImageFullPath, ImageAlt) = (from.ImagePath, from.ImageFullPath, from.ImageAlt);
+        (BeforeImagePath, BeforeImageFullPath, BeforeImageAlt) = (from.BeforeImagePath, from.BeforeImageFullPath, from.BeforeImageAlt);
+        (BeforeVersion, SampleData, PictureNote) = (from.BeforeVersion, from.SampleData, from.PictureNote);
+    }
+
+    /// <summary>Drops what is left over from a picture that was removed.</summary>
+    public void TidyPictures()
+    {
+        if (string.IsNullOrWhiteSpace(ImagePath)) (ImagePath, ImageFullPath, ImageAlt) = (null, null, null);
+        if (string.IsNullOrWhiteSpace(BeforeImagePath))
+            (BeforeImagePath, BeforeImageFullPath, BeforeImageAlt, BeforeVersion) = (null, null, null, null);
+        if (ImagePath is null && BeforeImagePath is null) SampleData = false;
+    }
+
     /// <summary>The text visitors would read, for the sensitive-information check.</summary>
-    public IEnumerable<string?> PublicText => [Area, Title, Problem, Fix, Result, Skills, LinkUrl, ImageAlt];
+    public IEnumerable<string?> PublicText => [Area, Title, Problem, Fix, Result, Skills, LinkUrl, ImageAlt, BeforeImageAlt];
 }
 
 public class MilestoneRow
@@ -80,6 +123,18 @@ public static partial class HighlightRules
 
     public static bool VersionOk(string? version) => version is not null && VersionPattern().IsMatch(version);
 
+    [GeneratedRegex(@"^[a-z0-9]{6,20}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex KeyPattern();
+
+    /// <summary>Gives every row a key of its own: new rows, and rows whose key is malformed or already used.</summary>
+    public static void EnsureKeys(IEnumerable<HighlightRow> rows)
+    {
+        var used = new HashSet<string>();
+        foreach (var row in rows)
+            while (row.Key is null || !KeyPattern().IsMatch(row.Key) || !used.Add(row.Key))
+                row.Key = Guid.NewGuid().ToString("N")[..12];
+    }
+
     /// <summary>"v1.8.0" and " 1.8.0 " both become "1.8.0".</summary>
     public static string? CleanVersion(string? version)
     {
@@ -108,10 +163,29 @@ public static partial class HighlightRules
             problems.Add($"Use up to {MaxTags} skill tags, 200 characters in all.");
         if (!AdminValidation.LinkOk(row.LinkUrl) || row.LinkUrl is { Length: > 500 })
             problems.Add("The release link must be a full https:// address, or empty.");
-        if (row.ImagePath is { Length: > 260 }) problems.Add("The picture address is too long (max 260 characters).");
-        else if (!AdminValidation.ImagePathOk(row.ImagePath)) problems.Add(AdminValidation.ImagePathMessage);
-        Text(problems, "picture description", row.ImageAlt, 200, required: false);
+
+        var hasAfter = !string.IsNullOrWhiteSpace(row.ImagePath);
+        var hasBefore = !string.IsNullOrWhiteSpace(row.BeforeImagePath);
+        if (hasAfter) Picture(problems, "After", row.ImagePath, row.ImageFullPath, row.ImageAlt);
+        if (hasBefore)
+        {
+            Picture(problems, "Before", row.BeforeImagePath, row.BeforeImageFullPath, row.BeforeImageAlt);
+            if (CleanVersion(row.BeforeVersion) is { } before && !VersionOk(before))
+                problems.Add("Enter the Before version as three numbers, e.g. 1.7.2, or leave it empty.");
+            if (!hasAfter) problems.Add("Add an After picture, or remove the Before one.");
+        }
         return problems;
+    }
+
+    private static void Picture(List<string> problems, string name, string? path, string? fullPath, string? alt)
+    {
+        foreach (var address in new[] { path, fullPath })
+        {
+            if (address is { Length: > 260 }) problems.Add($"The {name} picture's address is too long (max 260 characters).");
+            else if (!HighlightStorage.IsDraftPicture(address) && !AdminValidation.ImagePathOk(address))
+                problems.Add($"{name} picture: {AdminValidation.ImagePathMessage}");
+        }
+        Text(problems, $"{name} picture's description", alt, 200);
     }
 
     public static List<string> Check(MilestoneRow row)

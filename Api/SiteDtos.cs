@@ -18,7 +18,11 @@ public record NoteDto(string Kind, string Heading, string Body);
 
 public record HighlightDto(
     string Area, string Version, string Title, string Problem, string Fix, string? Result,
-    IReadOnlyList<string> Skills, string? LinkUrl, string? ImagePath, string? ImageAlt);
+    IReadOnlyList<string> Skills, string? LinkUrl,
+    string? ImagePath, string? ImageFullPath, string? ImageAlt,                                    // "After", or the only picture
+    string? BeforeVersion, string? BeforeImagePath, string? BeforeImageFullPath, string? BeforeImageAlt,
+    bool SampleData,
+    string? Key);      // not shown; DevAssist uses it to say which highlight new pictures are for
 
 public record MilestoneDto(DateOnly Date, string Version, string Text);
 
