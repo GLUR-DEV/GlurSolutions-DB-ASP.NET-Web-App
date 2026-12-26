@@ -44,7 +44,7 @@ There are three paths through the system:
 | --- | --- |
 | Projects | List of projects with status, counts and last update. Drag a project by its handle (or use the Up and Down arrow keys on the handle) to change its order, then press Save order. Publish, unpublish and delete are immediate actions, not part of any Save. |
 | Project editor, Details tab | Title, slug, short description, summary, card picture, **Buttons** (live site and changelog container addresses), GitHub repository, details panel (role, tools, timeframe), skills and published switch. |
-| Highlights tab | Import a DevAssist draft, tick the highlights to keep (up to 5, the first is the lead), edit them in place, drag them into order, add pictures, tick timeline milestones (up to 8) and suggested project details, then publish. **Save draft** keeps unfinished work without publishing. Highlights can also be written by hand. |
+| Highlights tab | Import a DevAssist draft, tick the highlights to keep (up to 5, the first is the lead), edit them in place, drag them into order, check, replace or remove their Before and After pictures, tick timeline milestones (up to 8) and suggested project details, then publish. **Save draft** keeps unfinished work without publishing. Highlights can also be written by hand. |
 | Slideshows and slides | The slideshows of a project (normally one *Process* and one *Improvement*) and their slides, each with a stage label, title, caption and picture. Drag a slideshow or slide by its handle (or use the Up and Down arrow keys on the handle) to change its order. |
 | Side-panel notes | The one-line *Feedback* and *What improved* notes shown beside the slideshows. Switch between the two panels, drag a note by its handle (or use the Up and Down arrow keys on the handle) to set its order within its panel. |
 | Skills | The skill pills and card tags. Drag a skill by its handle (or use the Up and Down arrow keys on the handle) to set the order of the pills and tags. One Save for every row, with a Delete checkbox. A skill still used by a project cannot be deleted. |
@@ -71,7 +71,7 @@ Technology ──< ProjectTechnology >── Project ──< Slideshow ──< S
 | Slideshows | Kind (`Process` or `Improvement`, stored as text), Heading (120), SortOrder |
 | Slides | StageLabel (60), Title (120), Caption (600), ImagePath, ImageAlt, SortOrder |
 | ProjectNotes | Kind (`Feedback` or `Improved`), Heading (80), Body (400), SortOrder |
-| ProjectHighlights | Approved highlights only. Area (40), Version (20), Title (120), Problem (400), Fix (400), Result (300, optional), Skills (200, comma separated), LinkUrl (500), ImagePath, ImageAlt, SortOrder |
+| ProjectHighlights | Approved highlights only. Area (40), Version (20), Title (120), Problem (400), Fix (400), Result (300, optional), Skills (200, comma separated), LinkUrl (500), **ImagePath, ImageFullPath, ImageAlt** (the After picture, or the only one), **BeforeImagePath, BeforeImageFullPath, BeforeImageAlt, BeforeVersion**, SampleData, Key (20), SortOrder |
 | ProjectMilestones | Approved milestones only. Date, Version (20), Text (200), SortOrder |
 | HighlightDrafts | The draft being reviewed: ProjectId (key), BlobName, SavedUtc, ContentJson. Never published. |
 
@@ -97,7 +97,14 @@ DevAssist uploads a JSON file to the private `highlight-drafts` container, in th
   "highlights": [
     {
       "area": "Performance", "version": "1.8.0", "title": "...", "problem": "...", "fix": "...", "result": null,
-      "skills": ["Cloudflare"], "hasRelease": true, "commit": null, "why": "..."
+      "skills": ["Cloudflare"], "hasRelease": true, "commit": null, "why": "...",
+      "key": "a1b2c3d4e5f6",
+      "pictures": {
+        "before": { "version": "1.7.4", "card": "1-before.webp", "full": "1-before-full.webp", "alt": "..." },
+        "after": { "card": "1-after.webp", "full": "1-after-full.webp", "alt": "..." },
+        "sampleData": false,
+        "note": null
+      }
     }
   ],
   "milestones": [{ "date": "2026-12-26", "version": "1.8.0", "text": "..." }],
@@ -110,11 +117,26 @@ DevAssist uploads a JSON file to the private `highlight-drafts` container, in th
 - **A draft is rejected** when it is malformed, over 256 KB, has more than 12 highlights or 20 milestones, belongs to another repository, or names a version that has no file in the project's changelog container. Import therefore needs the changelog container address to be filled in.
 - Text over a limit is imported with a note on the card, and cannot be published until it is shortened.
 - Before publishing, ticked text is checked for email addresses, phone numbers, street and IP addresses, and anything like a password or key. Publishing then needs an extra tick. This is a safety net, not a guarantee: read the text.
-- The draft file is deleted once the draft is published or discarded.
+- The draft file and its pictures are deleted once the draft is published or discarded.
 
-Pictures are chosen from the project's existing ones or uploaded. The browser shrinks them to 1600 pixels at most and converts them to WebP, which also removes hidden details such as GPS location.
+### Pictures
 
-In the snapshot, `project-<slug>.json` gains `highlights` (lead first) and `milestones` (oldest first). Both are empty until the first publish, and a website that does not know them ignores them.
+A highlight has an After picture, with or without a Before picture. Each has a close-up for the card and, optionally, the whole screen for when a visitor enlarges it. Every published picture needs a description for screen readers.
+
+**From DevAssist.** `key` and `pictures` are optional, so older drafts still import.
+
+- The picture files (WebP, up to 3 MB) go in a folder named after the draft: `2026-12-26T03-40-00Z.json` has `2026-12-26T03-40-00Z/1-after.webp`. Upload them before the JSON file. Names may only use lower-case letters, numbers and hyphens.
+- `before` is null when there was nothing to compare with. `sampleData` adds a "Sample data" note on the website. `note` says why there is no picture, and is only shown in the admin.
+- A picture that is named but was not uploaded is left out, with a note on the card. The rest of the draft still imports.
+- The pictures stay private while you review them: the Highlights tab shows them through the signed-in admin. **Publish** copies the ticked ones to the public container. If one cannot be copied, nothing is published, and trying again only copies the rest.
+
+**Retaken pictures.** A file whose name starts with `pictures-` and whose `mode` is `pictures` replaces the pictures of highlights that already exist. Each entry only needs `key` and `pictures`. The `key` is the one from the draft, or from `highlights` in the project's snapshot once it is published. It can be imported while a draft is open. Without one, a draft is started from the approved highlights. An entry with only a `note` keeps the current pictures.
+
+**Your own.** Pictures can also be chosen from the project's existing ones or uploaded. The browser shrinks them to 1600 pixels at most and converts them to WebP, which also removes hidden details such as GPS location.
+
+### In the snapshot
+
+`project-<slug>.json` has `highlights` (lead first) and `milestones` (oldest first). Both are empty until the first publish, and a website that does not know them ignores them. In each highlight, `imagePath` is the After picture or the only one, `beforeImagePath` is null when there is no pair, and the `...FullPath` fields are null when there is no whole screen.
 
 ## Publishing flow
 
@@ -206,7 +228,7 @@ Never commit secrets. Use user-secrets locally and Azure App Service settings in
 | `Admin:PasswordHash` | Output of `hash-password`, never the plain password | For `/Admin` to exist |
 | `Admin:OriginSecret` | Long random string the Worker sends as `X-Origin-Secret`. Must match the Worker's `ADMIN_ORIGIN_SECRET`. | Production |
 | `Storage:ConnectionString` | Blob Storage account for the `snapshots` and `highlight-drafts` containers | For publishing |
-| `Storage:PicturesContainerSas` | Address of the public pictures container followed by a SAS with only the **Create** permission, for example `https://account.blob.core.windows.net/images?sv=...`. Without it uploads are switched off. Uploads stop when the SAS expires. | For picture uploads |
+| `Storage:PicturesContainerSas` | Address of the public pictures container followed by a SAS with only the **Create** permission, for example `https://account.blob.core.windows.net/images?sv=...`. Without it uploads are switched off, and DevAssist's pictures cannot be published. Both stop when the SAS expires. | For pictures |
 | `Snapshot:Key` | Protects `POST /internal/snapshot` | For manual rebuilds |
 
 ## Database and migrations
@@ -222,7 +244,7 @@ Never commit secrets. Use user-secrets locally and Azure App Service settings in
 - **Create a migration** after changing an entity: `dotnet ef migrations add <Name>`, then commit the generated files in `Data/Migrations/`.
 - **Seeding** is off by default and only runs when `Seed:Enabled` is true and no projects exist, so deleted placeholders never reappear.
 
-Migrations so far: `InitialCreate` (the six tables), `AddProjectLinks` (adds `LiveSiteUrl` and `DesignNotesUrl` to Projects), `RenameDesignNotesUrlToChangelogUrl`, and `AddHighlights` (v1.10.0: `Projects.Repository` and the `ProjectHighlights`, `ProjectMilestones` and `HighlightDrafts` tables; it only adds).
+Migrations so far: `InitialCreate` (the six tables), `AddProjectLinks` (adds `LiveSiteUrl` and `DesignNotesUrl` to Projects), `RenameDesignNotesUrlToChangelogUrl`, and `AddHighlights` (v1.10.0: `Projects.Repository` and the `ProjectHighlights`, `ProjectMilestones` and `HighlightDrafts` tables; it only adds), and `AddHighlightPictures` (v1.11.0: the Before picture, whole screens, `SampleData` and `Key` on ProjectHighlights; it only adds, so v1.10.0 keeps working after it).
 
 ## Azure SQL serverless behaviour
 
@@ -261,4 +283,5 @@ Reference/               Static copies of the public site's pages, kept for refe
 - There is no audit log of admin changes and no automated tests yet.
 - Picture addresses must be full `https://` URLs (for example Blob Storage). Uploaded files and relative paths will not appear on glursolutions.com.
 - A picture that is uploaded and then not used, or later replaced, stays in the pictures container.
+- The sensitive-information check reads text only. It cannot see what is inside a picture.
 - If a snapshot refresh fails, the site catches up on the next save or a manual `POST /internal/snapshot`.

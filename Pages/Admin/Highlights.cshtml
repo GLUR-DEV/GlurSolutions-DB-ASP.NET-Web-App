@@ -30,7 +30,16 @@
   .why, .warn { font-size:13px; margin:0 0 12px; color:var(--muted); overflow-wrap:anywhere; }
   .why strong { color:var(--text); }
   .warn { color:var(--danger); }
-  .pic-actions { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 0; }
+  .shots { display:grid; grid-template-columns:1fr 1fr; gap:20px; align-items:start; padding:14px 0 0; border-top:1px solid var(--border); }
+  .shots .thumb-box { max-width:none; margin:0 0 10px; }
+  .shot-name { display:flex; align-items:center; gap:10px; margin:0 0 8px; font:600 13px var(--mono); color:var(--green); }
+  .shot--before .shot-name { color:var(--terra); }
+  .shot-name .pill { font-family:var(--sans); }
+  .pic-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 14px; }
+  .full-link { font-size:13px; margin-left:auto; }
+  .shot textarea { min-height:0; }
+  .shot:not(.has-pic) :is(.thumb-box, .shot-detail, [data-clear-pic]), .shot:not(.is-draft) .shot-name .pill, .shot.is-draft .shot-address,
+  .hl:not(:has(.has-pic)) .sample { display:none; }
   .ms { padding:12px 16px; }
   .ms-grid { display:grid; grid-template-columns:auto 160px 100px minmax(0,1fr) auto; gap:12px; align-items:end; }
   .ms .keep { min-height:43px; }
@@ -41,6 +50,7 @@
   .files { list-style:none; margin:0; padding:0; }
   .files li { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--border); }
   .files .grow { flex:1; }
+  .files-note { margin:16px 0 8px; }
   .now { font-size:13px; color:var(--faint); margin:4px 0 0; overflow-wrap:anywhere; }
   .use { display:inline-flex; align-items:center; gap:8px; color:var(--text); cursor:pointer; }
   dialog { width:min(760px, calc(100vw - 32px)); max-height:85vh; padding:20px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:var(--radius); }
@@ -52,6 +62,7 @@
   .dialog-foot { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
   .dialog-foot .grow { flex:1; }
   @@media (max-width:720px) {
+    .shots { grid-template-columns:1fr; }
     .ms-grid { grid-template-columns:1fr 1fr; }
     .ms-grid .keep, .ms-text { grid-column:1 / -1; }
     .ms-grid .keep { justify-self:start; }
@@ -76,6 +87,11 @@
     <form method="post" asp-page-handler="Discard" asp-route-projectId="@projectId" class="inline" onsubmit="return confirm('Discard this draft and everything typed into it? The approved highlights stay as they are.')">
       <button type="submit" class="btn btn--danger btn--sm">Discard draft</button>
     </form>
+    @if (Model.Waiting is { Count: > 0 })
+    {
+      <p class="sub files-note">DevAssist has sent new pictures. Importing them replaces the ones on the matching cards. Save the draft first if you have unsaved changes.</p>
+      <partial name="_DraftFiles" />
+    }
   </div>
 }
 else
@@ -96,17 +112,7 @@ else
     }
     else
     {
-      <ul class="files">
-        @foreach (var f in Model.Waiting)
-        {
-          <li>
-            <span>Uploaded @(f.UploadedUtc?.UtcDateTime.ToString("d MMM yyyy, HH:mm")) UTC</span>
-            <span class="grow"></span>
-            <form method="post" asp-page-handler="Import" asp-route-projectId="@projectId" class="inline"><input type="hidden" name="file" value="@f.Name" /><button type="submit" class="btn btn--sm">Import</button></form>
-            <form method="post" asp-page-handler="DeleteFile" asp-route-projectId="@projectId" class="inline" onsubmit="return confirm('Delete this draft without importing it?')"><input type="hidden" name="file" value="@f.Name" /><button type="submit" class="btn btn--danger btn--sm">Delete</button></form>
-          </li>
-        }
-      </ul>
+      <partial name="_DraftFiles" />
     }
   </div>
 }
@@ -127,7 +133,8 @@ else
 <form method="post" id="editor" asp-page-handler="Publish" asp-route-projectId="@projectId">
   <div class="section">
     <h2>Highlights</h2>
-    <p class="muted">Tick up to @HighlightRules.MaxHighlights and drag them into order. The first ticked one is the lead. Unticked ones are dropped when you publish.</p>
+    <p class="muted">Tick up to @HighlightRules.MaxHighlights and drag them into order. The first ticked one is the lead. Unticked ones are dropped when you publish.
+      Pictures become public then too, so look for private details in them. With only an After picture, it is shown on its own.</p>
   </div>
   <div id="highlights" data-sortable>
     @for (var i = 0; i < Model.Highlights.Count; i++) { <partial name="_HighlightCard" model="(i, Model.Highlights[i])" /> }
@@ -233,7 +240,14 @@ else
     form.addEventListener('input', e => {
       const row = e.target.closest('[data-row]');
       if (e.target.matches('.title-input')) row.querySelector('.row-title').textContent = e.target.value.trim() || 'New highlight';
-      if (e.target.matches('.img-input')) row.querySelector('[data-clear-pic]').hidden = !e.target.value.trim();
+      if (e.target.matches('.img-input')) {
+        // Another picture was chosen, so what belonged to the old one goes
+        const shot = e.target.closest('[data-pic]');
+        shot.classList.toggle('has-pic', !!e.target.value.trim());
+        shot.classList.remove('is-draft');
+        shot.querySelector('.full-input').value = '';
+        shot.querySelector('.full-link')?.remove();
+      }
     });
 
     // ---------- Pictures ----------
@@ -241,23 +255,25 @@ else
     const state = document.getElementById('upload-state');
     const file = document.getElementById('upload-file');
     const upload = document.getElementById('upload-btn');
-    let card = null;       // the highlight the picture is for
+    let shot = null;       // the Before or After part of a card that the picture is for
 
-    const setPicture = (row, url, alt) => {
-      const address = row.querySelector('.img-input');
+    const setPicture = (target, url, alt) => {
+      const address = target.querySelector('.img-input');
+      const text = target.querySelector('.alt-input');
       address.value = url;
-      row.querySelector('.alt-input').value = alt || '';
+      text.value = alt || '';
+      text.dispatchEvent(new Event('input', { bubbles: true }));      // character count
       address.dispatchEvent(new Event('input', { bubbles: true }));   // preview, Remove button and "Unsaved changes"
     };
 
     list.addEventListener('click', e => {
-      const row = e.target.closest('[data-row]');
-      if (e.target.closest('[data-pick]')) { card = row; state.textContent = ''; picker.showModal(); }
-      if (e.target.closest('[data-clear-pic]')) setPicture(row, '', '');
+      const target = e.target.closest('[data-pic]');
+      if (e.target.closest('[data-pick]')) { shot = target; state.textContent = ''; picker.showModal(); }
+      if (e.target.closest('[data-clear-pic]')) { setPicture(target, '', ''); target.querySelector('[data-pick]').focus(); }
     });
     picker.addEventListener('click', e => {
       const choice = e.target.closest('[data-url]');
-      if (choice) { setPicture(card, choice.dataset.url, choice.dataset.alt); picker.close(); }
+      if (choice) { setPicture(shot, choice.dataset.url, choice.dataset.alt); picker.close(); }
     });
     document.getElementById('picker-close').addEventListener('click', () => picker.close());
     if (!upload) return;
@@ -280,7 +296,7 @@ else
       const source = file.files[0];
       file.value = '';
       if (!source) return;
-      const target = card;      // the dialog may be reopened for another card before this finishes
+      const target = shot;      // the dialog may be reopened for another picture before this finishes
       upload.disabled = true;
       state.textContent = 'Uploading...';
       try {
@@ -293,7 +309,7 @@ else
         const answer = await reply.json().catch(() => ({}));
         if (!reply.ok || !answer.url) throw new Error(answer.error || 'The upload failed. Try again.');
         setPicture(target, answer.url, '');
-        if (picker.open && card === target) picker.close();
+        if (picker.open && shot === target) picker.close();
         target.querySelector('.alt-input').focus();
       } catch (err) {
         state.textContent = err.message;

@@ -1,15 +1,26 @@
 @* One highlight on the Highlights page. Also used, empty, as the template behind "Add a highlight". *@
-@model (int Index, GlurSolutions.Web.Services.HighlightRow Row)
+@using GlurSolutions.Web.Services
+@model (int Index, HighlightRow Row)
 @{
     var (i, r) = Model;
     var (problems, warnings) = HighlightsModel.Review(r);
-    var hasPicture = r.ImagePath?.StartsWith("https://", StringComparison.OrdinalIgnoreCase) == true;
     var id = $"h{i}";
+    var pictures = new (string Name, string Field, string? Path, string? Full, string? Alt)[]
+    {
+        ("Before", "BeforeImage", r.BeforeImagePath, r.BeforeImageFullPath, r.BeforeImageAlt),
+        ("After", "Image", r.ImagePath, r.ImageFullPath, r.ImageAlt),
+    };
+    // Where the browser can load a picture from: its public address, or this page for one that is still private
+    string? Source(string? path) => HighlightStorage.IsDraftPicture(path)
+        ? Url.Page("Highlights", "DraftPicture", new { projectId = ViewContext.RouteData.Values["projectId"], picture = path })
+        : path?.StartsWith("https://", StringComparison.OrdinalIgnoreCase) == true ? path : null;
 }
 <div class="row-card hl" data-row>
   <input type="hidden" name="Highlights.index" value="@i" />
   <input type="hidden" name="Highlights[@i].IsCurrent" value="@(r.IsCurrent ? "true" : "false")" />
+  <input type="hidden" name="Highlights[@i].Key" value="@r.Key" />
   <input type="hidden" name="Highlights[@i].Why" value="@r.Why" />
+  <input type="hidden" name="Highlights[@i].PictureNote" value="@r.PictureNote" />
   <div class="row-head">
     <button type="button" class="grip" data-grip aria-label="Move this highlight (drag, or use the Up and Down arrow keys)"></button>
     <label class="keep"><input type="checkbox" class="keep-box" name="Highlights[@i].Keep" value="true" @(r.Keep ? "checked" : "") /> Keep</label>
@@ -22,19 +33,6 @@
   @if (!string.IsNullOrWhiteSpace(r.Why)) { <p class="why"><strong>Why picked:</strong> @r.Why</p> }
   @if (warnings.Count > 0) { <p class="warn">Check before publishing: this contains @string.Join(" and ", warnings).</p> }
   @if (problems.Count > 0) { <p class="warn">To fix before publishing: @string.Join(" ", problems)</p> }
-  <div class="slide-body">
-    <div class="pic">
-      <div class="thumb-box">
-        <span>No picture</span>
-        @if (hasPicture) { <img class="thumb" src="@r.ImagePath" alt="" referrerpolicy="no-referrer" loading="lazy" /> }
-        else { <img class="thumb" alt="" referrerpolicy="no-referrer" hidden /> }
-      </div>
-      <div class="pic-actions">
-        <button type="button" class="btn btn--sm" data-pick>Choose picture</button>
-        <button type="button" class="btn btn--ghost btn--sm" data-clear-pic @(string.IsNullOrWhiteSpace(r.ImagePath) ? "hidden" : "")>Remove picture</button>
-      </div>
-    </div>
-    <div>
       <div class="grid">
         <div class="field"><label for="@(id)-area">Area</label><input id="@(id)-area" type="text" name="Highlights[@i].Area" value="@r.Area" maxlength="40" placeholder="Security" /></div>
         <div class="field"><label for="@(id)-version">Version</label><input id="@(id)-version" type="text" name="Highlights[@i].Version" value="@r.Version" maxlength="20" placeholder="1.8.0" /></div>
@@ -47,10 +45,32 @@
         <div class="field"><label for="@(id)-skills">Skill tags (separated by commas)</label><input id="@(id)-skills" type="text" name="Highlights[@i].Skills" value="@r.Skills" maxlength="200" /></div>
         <div class="field"><label for="@(id)-link">Release link</label><input id="@(id)-link" type="text" name="Highlights[@i].LinkUrl" value="@r.LinkUrl" maxlength="500" placeholder="https://github.com/..." /></div>
       </div>
-      <div class="grid">
-        <div class="field"><label for="@(id)-image">Picture address</label><input id="@(id)-image" type="text" class="img-input" name="Highlights[@i].ImagePath" value="@r.ImagePath" maxlength="260" placeholder="Empty shows a text card" /></div>
-        <div class="field"><label for="@(id)-alt">Picture description (for screen readers)</label><input id="@(id)-alt" type="text" class="alt-input" name="Highlights[@i].ImageAlt" value="@r.ImageAlt" maxlength="200" /></div>
+  @if (!string.IsNullOrWhiteSpace(r.PictureNote)) { <p class="why"><strong>Screenshots:</strong> @r.PictureNote</p> }
+  <div class="shots">
+    @foreach (var p in pictures)
+    {
+      var key = $"{id}-{p.Name.ToLowerInvariant()}";
+      var source = Source(p.Path);
+      <div class="shot shot--@p.Name.ToLowerInvariant() @(string.IsNullOrWhiteSpace(p.Path) ? "" : "has-pic") @(HighlightStorage.IsDraftPicture(p.Path) ? "is-draft" : "")" data-pic>
+        <p class="shot-name">@p.Name <span class="pill">Not public yet</span></p>
+        <div class="thumb-box">
+          <span>This picture could not be shown</span>
+          <img class="thumb" src="@source" alt="" referrerpolicy="no-referrer" loading="lazy" @(source is null ? "hidden" : null) />
+        </div>
+        <div class="pic-actions">
+          <button type="button" class="btn btn--sm" data-pick>Choose @p.Name picture</button>
+          <button type="button" class="btn btn--ghost btn--sm" data-clear-pic>Remove</button>
+          @if (Source(p.Full) is { } full) { <a class="full-link" href="@full" target="_blank" rel="noopener noreferrer">Open the whole screen</a> }
+        </div>
+        <input type="hidden" class="full-input" name="Highlights[@i].@(p.Field)FullPath" value="@p.Full" />
+        <div class="field shot-address"><label for="@key-path">Picture address</label><input id="@key-path" type="text" class="img-input" name="Highlights[@i].@(p.Field)Path" value="@p.Path" maxlength="260" placeholder="https://..." /></div>
+        <div class="field shot-detail"><label for="@key-alt">Description (for screen readers)</label><textarea id="@key-alt" class="alt-input" name="Highlights[@i].@(p.Field)Alt" rows="2" maxlength="200">@p.Alt</textarea><span class="count"></span></div>
+        @if (p.Name == "Before")
+        {
+          <div class="field shot-detail"><label for="@key-version">Version shown</label><input id="@key-version" type="text" name="Highlights[@i].BeforeVersion" value="@r.BeforeVersion" maxlength="20" placeholder="1.7.2" /></div>
+        }
       </div>
-    </div>
+    }
   </div>
+  <label class="use sample"><input type="checkbox" name="Highlights[@i].SampleData" value="true" @(r.SampleData ? "checked" : "") /> The pictures contain made-up data (shows a "Sample data" note)</label>
 </div>

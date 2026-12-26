@@ -17,7 +17,9 @@ public static partial class HighlightDraftParser
     private record DraftFile(int Schema, string? Repository, string? Mode, string? FromVersion, string? ToVersion,
         List<DraftHighlight?>? Highlights, List<DraftMilestone?>? Milestones, DraftSuggestions? Suggestions);
     private record DraftHighlight(string? Area, string? Version, string? Title, string? Problem, string? Fix, string? Result,
-        List<string?>? Skills, bool HasRelease, string? Commit, string? Why);
+        List<string?>? Skills, bool HasRelease, string? Commit, string? Why, string? Key, DraftPictures? Pictures);
+    private record DraftPictures(DraftPicture? Before, DraftPicture? After, bool SampleData, string? Note);
+    private record DraftPicture(string? Version, string? Card, string? Full, string? Alt);
     private record DraftMilestone(string? Date, string? Version, string? Text);
     private record DraftSuggestions(string? ShortDescription, string? Summary, string? Tools, string? Timeframe, List<string?>? Skills);
 
@@ -26,7 +28,28 @@ public static partial class HighlightDraftParser
     [GeneratedRegex("^[0-9a-f]{7,40}$", RegexOptions.CultureInvariant)]
     private static partial Regex CommitPattern();
 
-    public static (ReviewContent? Content, List<string> Problems) Parse(string text, string repository, IReadOnlySet<string> versions)
+    /// <summary>A file of retaken screenshots: only the key and pictures of each highlight are used.</summary>
+    public static (List<HighlightRow> Rows, List<string> Problems) ParsePictures(string blobName, string text, string repository, IReadOnlySet<string> versions)
+    {
+        var (file, problems) = Open(text, repository);
+        if (file is null) return ([], problems);
+        if (file.Mode != "pictures") problems.Add("The file does not contain retaken pictures.");
+        if (file.Highlights is not { Count: > 0 and <= 12 }) problems.Add("The file must have pictures for 1 to 12 highlights.");
+        if (problems.Count > 0) return ([], problems);
+
+        var rows = new List<HighlightRow>();
+        for (var i = 0; i < file.Highlights!.Count; i++)
+        {
+            var name = $"Highlight {i + 1}";
+            if (file.Highlights[i] is not { Key: not null, Pictures: not null } h) { problems.Add($"{name} has no key or no pictures."); continue; }
+            var row = new HighlightRow { Key = h.Key };
+            ReadPictures(blobName, name, h.Pictures, row, versions, problems);
+            rows.Add(row);
+        }
+        return problems.Count > 0 ? ([], problems) : (rows, problems);
+    }
+
+    private static (DraftFile? File, List<string> Problems) Open(string text, string repository)
     {
         DraftFile? file;
         try { file = JsonSerializer.Deserialize<DraftFile>(text, Json); }
@@ -34,10 +57,50 @@ public static partial class HighlightDraftParser
         if (file is null) return (null, ["The file is empty."]);
         if (file.Schema != SchemaVersion)
             return (null, [$"The file uses draft format {file.Schema}; this admin reads format {SchemaVersion}."]);
+        return (file, string.Equals(file.Repository, repository, StringComparison.OrdinalIgnoreCase)
+            ? [] : ["The draft was written for a different repository."]);
+    }
 
-        var problems = new List<string>();
-        if (!string.Equals(file.Repository, repository, StringComparison.OrdinalIgnoreCase))
-            problems.Add("The draft was written for a different repository.");
+    private static void ReadPictures(string blobName, string name, DraftPictures? pictures, HighlightRow row, IReadOnlySet<string> versions, List<string> problems)
+    {
+        if (pictures is null) return;
+        row.PictureNote = Trim(pictures.Note);
+        if (row.PictureNote is { Length: > MaxText }) problems.Add($"{name} has a picture note that is far too long.");
+        if (pictures.After is { } after)
+        {
+            row.ImagePath = Address(after.Card);
+            row.ImageFullPath = after.Full is null ? null : Address(after.Full);
+            row.ImageAlt = Alt(after.Alt);
+            row.SampleData = pictures.SampleData;
+        }
+        if (pictures.Before is { } before)
+        {
+            if (pictures.After is null) problems.Add($"{name} has a Before picture but no After picture.");
+            row.BeforeImagePath = Address(before.Card);
+            row.BeforeImageFullPath = before.Full is null ? null : Address(before.Full);
+            row.BeforeImageAlt = Alt(before.Alt);
+            row.BeforeVersion = HighlightRules.CleanVersion(before.Version);
+            if (row.BeforeVersion is { } version && (!HighlightRules.VersionOk(version) || !versions.Contains(version)))
+                problems.Add($"{name} has a Before picture of a version that is not in this project's changelogs.");
+        }
+
+        string? Address(string? picture)
+        {
+            var address = HighlightStorage.DraftPicture(blobName, picture);
+            if (address is null) problems.Add($"{name} has a picture without a valid file name.");
+            return address;
+        }
+        string? Alt(string? text)
+        {
+            if (text is { Length: > MaxText }) problems.Add($"{name} has a picture description that is far too long.");
+            return Trim(text);
+        }
+    }
+
+    public static (ReviewContent? Content, List<string> Problems) Parse(string blobName, string text, string repository, IReadOnlySet<string> versions)
+    {
+        var (file, problems) = Open(text, repository);
+        if (file is null) return (null, problems);
         if (file.Mode is not ("fresh" or "changes"))
             problems.Add("The draft does not say whether it is a fresh draft or changes only.");
         CheckVersion("The draft's first version", file.FromVersion, optional: true);
@@ -72,15 +135,19 @@ public static partial class HighlightDraftParser
             if (commit is not null && !CommitPattern().IsMatch(commit)) problems.Add($"{name} has a commit that is not a commit id.");
 
             var version = HighlightRules.CleanVersion(h.Version);
-            content.Highlights.Add(new HighlightRow
+            var row = new HighlightRow
             {
+                Key = h.Key,
                 Area = Trim(h.Area), Version = version, Title = Trim(h.Title), Problem = Trim(h.Problem), Fix = Trim(h.Fix),
                 Result = Trim(h.Result), Why = Trim(h.Why), Skills = Join(h.Skills),
                 // Built here from checked parts, so a draft can never point a link somewhere else
                 LinkUrl = h.HasRelease ? $"https://github.com/{repository}/releases/tag/v{version}"
                     : commit is not null ? $"https://github.com/{repository}/commit/{commit}" : null
-            });
+            };
+            ReadPictures(blobName, name, h.Pictures, row, versions, problems);
+            content.Highlights.Add(row);
         }
+        HighlightRules.EnsureKeys(content.Highlights);
 
         for (var i = 0; i < milestones.Count; i++)
         {

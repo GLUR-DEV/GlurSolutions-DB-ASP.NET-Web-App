@@ -92,8 +92,8 @@
 
       // Picture preview: show the picture when the address is a full https:// link
       const updatePreview = input => {
-        const row = input.closest('[data-row]');
-        const img = row && row.querySelector('.thumb');
+        const area = input.closest('[data-pic]') || input.closest('[data-row]');   // a highlight has two pictures
+        const img = area && area.querySelector('.thumb');
         if (!img) return;
         const url = input.value.trim();
         if (/^https:\/\/\S+$/i.test(url)) { img.src = url; img.hidden = false; }
@@ -237,8 +237,7 @@
           else if (field.tagName === 'SELECT') field.selectedIndex = 0;
           else field.value = '';
         });
-        const thumb = copy.querySelector('.thumb');
-        if (thumb) { thumb.hidden = true; thumb.removeAttribute('src'); }
+        copy.querySelectorAll('.thumb').forEach(thumb => { thumb.hidden = true; thumb.removeAttribute('src'); });
         const title = copy.querySelector('.row-title');
         if (title && title.dataset.empty) title.textContent = title.dataset.empty;
         const rm = copy.querySelector('[data-remove-row]');

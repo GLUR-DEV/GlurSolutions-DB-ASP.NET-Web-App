@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using GlurSolutions.Web.Data;
 using GlurSolutions.Web.Data.Entities;
@@ -25,7 +26,8 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
     public int LiveCount => Project.Highlights.Count;
     public bool CanUpload => storage.CanUploadPictures;
 
-    /// <summary>Draft files waiting in Azure. Null when they could not be listed. Only looked up when no draft is open.</summary>
+    /// <summary>Draft files waiting in Azure. Null when they could not be listed. While a draft is open, only retaken
+    /// pictures are listed, because they can be added to it.</summary>
     public List<DraftFileInfo>? Waiting { get; private set; } = [];
 
     public List<(int Id, string Label)> NewSkills { get; private set; } = [];
@@ -47,16 +49,28 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
         {
             Highlights = ApprovedHighlights();
             Milestones = ApprovedMilestones();
-            if (Project.Repository is { } repository) Waiting = await storage.ListDraftsAsync(repository);
+        }
+        if (Project.Repository is { } repository)
+        {
+            Waiting = await storage.ListDraftsAsync(repository);
+            if (DraftContent is { } open) Waiting?.RemoveAll(f => !f.IsPictureUpdate || open.PictureFiles.Contains(f.Name));
         }
         return await ShowAsync();
+    }
+
+    // A picture that is still in the private drafts container, for the previews on this page
+    public async Task<IActionResult> OnGetDraftPictureAsync(int projectId, string? picture)
+    {
+        var repository = await db.Projects.Where(p => p.Id == projectId).Select(p => p.Repository).FirstOrDefaultAsync();
+        return repository is not null && await storage.ReadDraftPictureAsync(repository, picture) is { } webp ? File(webp, "image/webp") : NotFound();
     }
 
     // Copies a DevAssist draft file into a saved draft. Nothing on the website changes.
     public async Task<IActionResult> OnPostImportAsync(int projectId, string? file)
     {
         if (!await LoadAsync(projectId)) return NotFound();
-        if (Draft is not null) return Back("Publish or discard the open draft before importing another.");
+        var pictures = HighlightStorage.IsPictureUpdate(file);
+        if (Draft is not null && !pictures) return Back("Publish or discard the open draft before importing another.");
         if (Project.Repository is not { } repository || !HighlightStorage.BelongsTo(file, repository))
             return Back("That draft does not belong to this project.");
         if (string.IsNullOrWhiteSpace(Project.ChangelogUrl))
@@ -67,12 +81,11 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
         var versions = await storage.ListVersionsAsync(Project.ChangelogUrl);
         if (versions is null) return Back("The project's changelogs could not be read, so the draft's versions cannot be checked. Try again.");
 
-        var (content, problems) = HighlightDraftParser.Parse(text, repository, versions);
-        if (content is null)
-        {
-            var more = problems.Count > 5 ? $" (and {problems.Count - 5} more)" : "";
-            return Back($"The draft was rejected. {string.Join(" ", problems.Take(5))}{more}");
-        }
+        if (pictures) return await AddPicturesAsync(file!, text, repository, versions);
+
+        var (content, problems) = HighlightDraftParser.Parse(file!, text, repository, versions);
+        if (content is null) return Back(Rejected(problems));
+        if (!await DropMissingPicturesAsync(file!, content.Highlights)) return Back(PicturesUnreadable);
 
         if (content.Mode == "changes")
         {
@@ -91,12 +104,62 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
         return RedirectToPage(new { projectId });
     }
 
+    // Retaken pictures go onto the matching highlights of the open draft. Without one, a draft is started from what is approved.
+    private async Task<IActionResult> AddPicturesAsync(string file, string text, string repository, IReadOnlySet<string> versions)
+    {
+        if (DraftContent?.PictureFiles.Contains(file) == true) return Back("Those pictures are already in the open draft.");
+        var (rows, problems) = HighlightDraftParser.ParsePictures(file, text, repository, versions);
+        if (rows.Count == 0) return Back(Rejected(problems));
+        if (!await DropMissingPicturesAsync(file, rows)) return Back(PicturesUnreadable);
+
+        var content = DraftContent ?? new ReviewContent { Highlights = ApprovedHighlights(), Milestones = ApprovedMilestones() };
+        var changed = new List<string>();
+        foreach (var row in rows)
+            if (content.Highlights.FirstOrDefault(h => h.Key == row.Key) is { } match)
+            {
+                // A failed retake keeps the pictures that were there and only says why
+                if (row.ImagePath is null) match.PictureNote = row.PictureNote; else match.TakePictures(row);
+                changed.Add($"\"{match.Title}\"");
+            }
+        if (changed.Count == 0)
+            return Back("These pictures are for highlights that are not on this page. If they belong to a draft listed here, import that draft first.");
+
+        content.PictureFiles.Add(file);
+        SaveDraftRow(content, Draft?.BlobName);
+        await db.SaveChangesAsync();
+        Flash($"New pictures imported for {string.Join(", ", changed)}. Check them, then publish. Nothing on the website has changed yet.");
+        return RedirectToPage(new { projectId = Project.Id });
+    }
+
+    private const string PicturesUnreadable = "The draft's pictures could not be read from Azure. Try again.";
+
+    private static string Rejected(List<string> problems) =>
+        $"The draft was rejected. {string.Join(" ", problems.Take(5))}{(problems.Count > 5 ? $" (and {problems.Count - 5} more)" : "")}";
+
+    // A picture that never arrived must not block the rest of the draft. False when storage could not be read.
+    private async Task<bool> DropMissingPicturesAsync(string file, List<HighlightRow> rows)
+    {
+        if (!rows.SelectMany(r => r.PicturePaths).Any(p => p is not null)) return true;
+        if (await storage.ListDraftPicturesAsync(file) is not { } uploaded) return false;
+        foreach (var row in rows)
+        {
+            var had = (row.ImagePath, row.BeforeImagePath);
+            row.ReplacePictures(p => p is not null && uploaded.Contains(p) ? p : null);
+            if (row.ImagePath is null) row.BeforeImagePath = null;     // a Before picture means nothing on its own
+            row.TidyPictures();
+            if (had != (row.ImagePath, row.BeforeImagePath)) row.PictureNote = "A picture was missing from the draft's files.";
+        }
+        return true;
+    }
+
     // Removes a draft file that was never imported
     public async Task<IActionResult> OnPostDeleteFileAsync(int projectId, string? file)
     {
         if (!await LoadAsync(projectId)) return NotFound();
         if (Project.Repository is not { } repository || !HighlightStorage.BelongsTo(file, repository))
             return Back("That draft does not belong to this project.");
+        if (Draft is not null && (Draft.BlobName == file || DraftContent!.PictureFiles.Contains(file!)))
+            return Back("That file is part of the open draft. Discard the draft instead.");
         if (!await storage.TryDeleteDraftAsync(file!)) return Back("The draft could not be deleted from Azure. Try again.");
         Flash("Deleted the draft.");
         return RedirectToPage(new { projectId });
@@ -142,6 +205,7 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
         var posted = Posted();
 
         var highlights = posted.Highlights.Where(h => h.Keep).ToList();
+        foreach (var h in highlights) h.TidyPictures();      // before anything is copied, so nothing left of a removed picture gets out
         var milestones = posted.Milestones.Where(m => m.Keep).ToList();
 
         if (highlights.Count == 0) Errors.Add("Tick at least one highlight to publish.");
@@ -170,6 +234,9 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
             AskAboutWarnings = Errors.Count > 0;
         }
 
+        // Last, once nothing else can stop it: the ticked pictures leave the private container
+        if (Errors.Count == 0 && await PublishPicturesAsync(highlights) is { } pictureProblem) Errors.Add(pictureProblem);
+
         if (Errors.Count > 0)
         {
             // Nothing saved; the form keeps what was typed
@@ -181,6 +248,7 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
 
         db.ProjectHighlights.RemoveRange(Project.Highlights);
         db.ProjectMilestones.RemoveRange(Project.Milestones);
+        HighlightRules.EnsureKeys(highlights);
         var sort = 0;
         foreach (var h in highlights)
             db.ProjectHighlights.Add(new ProjectHighlight
@@ -189,7 +257,11 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
                 Area = h.Area!.Trim(), Version = HighlightRules.CleanVersion(h.Version)!, Title = h.Title!.Trim(),
                 Problem = h.Problem!.Trim(), Fix = h.Fix!.Trim(), Result = AdminValidation.Clean(h.Result),
                 Skills = AdminValidation.Clean(string.Join(", ", HighlightRules.Tags(h.Skills))),
-                LinkUrl = AdminValidation.Clean(h.LinkUrl), ImagePath = AdminValidation.Clean(h.ImagePath), ImageAlt = AdminValidation.Clean(h.ImageAlt)
+                LinkUrl = AdminValidation.Clean(h.LinkUrl), Key = h.Key,
+                ImagePath = AdminValidation.Clean(h.ImagePath), ImageFullPath = AdminValidation.Clean(h.ImageFullPath), ImageAlt = AdminValidation.Clean(h.ImageAlt),
+                BeforeImagePath = AdminValidation.Clean(h.BeforeImagePath), BeforeImageFullPath = AdminValidation.Clean(h.BeforeImageFullPath),
+                BeforeImageAlt = AdminValidation.Clean(h.BeforeImageAlt), BeforeVersion = HighlightRules.CleanVersion(h.BeforeVersion),
+                SampleData = h.SampleData
             });
         sort = 0;
         foreach (var m in InOrder(milestones))
@@ -210,8 +282,6 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
 
         var message = $"Published {highlights.Count} {(highlights.Count == 1 ? "highlight" : "highlights")} and {milestones.Count} {(milestones.Count == 1 ? "milestone" : "milestones")}.";
         if (!Project.IsPublished) message += " The project itself is still a draft, so visitors cannot see it yet.";
-        var noAlt = highlights.Count(h => !string.IsNullOrWhiteSpace(h.ImagePath) && string.IsNullOrWhiteSpace(h.ImageAlt));
-        if (noAlt > 0) message += $" {noAlt} {(noAlt == 1 ? "picture has" : "pictures have")} no description for screen readers.";
         Flash(message);
         if (draft is not null) await DeleteSourceAsync(draft);
         return RedirectToPage(new { projectId });
@@ -235,6 +305,30 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
         return url is null ? Problem("The picture could not be saved to Azure. Check that the upload key has not expired.") : new JsonResult(new { url });
 
         static JsonResult Problem(string message) => new(new { error = message }) { StatusCode = 400 };
+    }
+
+    // Copies the pictures that are still private to the public container and points the rows at the copies.
+    // Returns why it failed, if it did. What was copied by then keeps its new address, so trying again only copies the rest.
+    private async Task<string?> PublishPicturesAsync(List<HighlightRow> rows)
+    {
+        var waiting = rows.SelectMany(r => r.PicturePaths).Where(HighlightStorage.IsDraftPicture).Select(p => p!).Distinct().ToList();
+        if (waiting.Count == 0) return null;
+        if (!storage.CanUploadPictures)
+            return "DevAssist's pictures cannot be published, because picture uploads are not set up (Storage:PicturesContainerSas). Set it up, or remove those pictures.";
+        if (Project.Repository is not { } repository) return "Fill in the GitHub repository on the Details tab again. It is needed to find DevAssist's pictures.";
+
+        var copies = new ConcurrentDictionary<string, string>();
+        var unreadable = 0;
+        await Parallel.ForEachAsync(waiting, new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (address, _) =>
+        {
+            if (await storage.ReadDraftPictureAsync(repository, address) is not { } webp) Interlocked.Increment(ref unreadable);
+            else if (await storage.TryUploadPictureAsync(Project.Slug, webp) is { } url) copies[address] = url;
+        });
+        foreach (var row in rows) row.ReplacePictures(p => p is not null && copies.TryGetValue(p, out var url) ? url : p);
+
+        var failed = waiting.Count - copies.Count;
+        if (failed == 0) return null;
+        return $"{failed} of {waiting.Count} pictures could not be {(unreadable > 0 ? "read from the draft" : "saved to the public container. Check that the upload key has not expired")}. Try again, or remove those pictures.";
     }
 
     /// <summary>Why a card cannot be published yet, and anything sensitive in it.</summary>
@@ -272,8 +366,8 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
         var slides = await db.Slides.AsNoTracking().Where(s => s.Slideshow.ProjectId == Project.Id)
             .OrderBy(s => s.Slideshow.SortOrder).ThenBy(s => s.SortOrder)
             .Select(s => new { s.ImagePath, s.ImageAlt }).ToListAsync();
-        Pictures = Highlights.Select(h => (Url: h.ImagePath, Alt: h.ImageAlt))
-            .Concat(Project.Highlights.Select(h => (Url: h.ImagePath, Alt: h.ImageAlt)))
+        Pictures = Highlights.SelectMany(h => new[] { (Url: h.ImagePath, Alt: h.ImageAlt), (Url: h.BeforeImagePath, Alt: h.BeforeImageAlt) })
+            .Concat(Project.Highlights.SelectMany(h => new[] { (Url: h.ImagePath, Alt: h.ImageAlt), (Url: h.BeforeImagePath, Alt: h.BeforeImageAlt) }))
             .Append((Url: Project.CoverImagePath, Alt: Project.CoverAlt))
             .Concat(slides.Select(s => (Url: s.ImagePath, Alt: s.ImageAlt)))
             .Where(p => p.Url is not null && p.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && AdminValidation.ImagePathOk(p.Url))
@@ -284,7 +378,9 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
     private List<HighlightRow> ApprovedHighlights() => Project.Highlights.OrderBy(h => h.SortOrder).Select(h => new HighlightRow
     {
         Keep = true, IsCurrent = true, Area = h.Area, Version = h.Version, Title = h.Title, Problem = h.Problem, Fix = h.Fix,
-        Result = h.Result, Skills = h.Skills, LinkUrl = h.LinkUrl, ImagePath = h.ImagePath, ImageAlt = h.ImageAlt
+        Result = h.Result, Skills = h.Skills, LinkUrl = h.LinkUrl, Key = h.Key,
+        ImagePath = h.ImagePath, ImageFullPath = h.ImageFullPath, ImageAlt = h.ImageAlt, SampleData = h.SampleData,
+        BeforeVersion = h.BeforeVersion, BeforeImagePath = h.BeforeImagePath, BeforeImageFullPath = h.BeforeImageFullPath, BeforeImageAlt = h.BeforeImageAlt
     }).ToList();
 
     private List<MilestoneRow> ApprovedMilestones() => Project.Milestones.OrderBy(m => m.SortOrder).Select(m => new MilestoneRow
@@ -305,6 +401,7 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
         return new ReviewContent
         {
             Mode = DraftContent?.Mode, FromVersion = DraftContent?.FromVersion, ToVersion = DraftContent?.ToVersion,
+            PictureFiles = DraftContent?.PictureFiles ?? [],
             Highlights = Highlights.Where(h => !h.IsBlank).ToList(),
             Milestones = Milestones.Where(m => !m.IsBlank).ToList(),
             Suggestions = Suggestions
@@ -313,6 +410,7 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
 
     private void SaveDraftRow(ReviewContent content, string? blobName)
     {
+        HighlightRules.EnsureKeys(content.Highlights);
         if (Project.HighlightDraft is null) Project.HighlightDraft = new HighlightDraft { ProjectId = Project.Id };
         Project.HighlightDraft.BlobName = blobName;
         Project.HighlightDraft.SavedUtc = DateTime.UtcNow;
@@ -341,8 +439,10 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
     // The draft row is already gone by now, so a leftover file only means it is offered for import again
     private async Task DeleteSourceAsync(HighlightDraft draft)
     {
-        if (draft.BlobName is not null && !await storage.TryDeleteDraftAsync(draft.BlobName))
-            Fail("Done, but the draft's file could not be deleted from Azure, so it is listed here again. Delete it from the list.");
+        var deleted = true;
+        foreach (var file in (DraftContent?.PictureFiles ?? []).Append(draft.BlobName))
+            if (file is not null) deleted &= await storage.TryDeleteDraftAsync(file);
+        if (!deleted) Fail("Done, but the draft's file could not be deleted from Azure, so it is listed here again. Delete it from the list.");
     }
 
     private IActionResult Back(string error)
