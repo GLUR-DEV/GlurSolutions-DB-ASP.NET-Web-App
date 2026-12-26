@@ -1,0 +1,56 @@
+@* One highlight on the Highlights page. Also used, empty, as the template behind "Add a highlight". *@
+@model (int Index, GlurSolutions.Web.Services.HighlightRow Row)
+@{
+    var (i, r) = Model;
+    var (problems, warnings) = HighlightsModel.Review(r);
+    var hasPicture = r.ImagePath?.StartsWith("https://", StringComparison.OrdinalIgnoreCase) == true;
+    var id = $"h{i}";
+}
+<div class="row-card hl" data-row>
+  <input type="hidden" name="Highlights.index" value="@i" />
+  <input type="hidden" name="Highlights[@i].IsCurrent" value="@(r.IsCurrent ? "true" : "false")" />
+  <input type="hidden" name="Highlights[@i].Why" value="@r.Why" />
+  <div class="row-head">
+    <button type="button" class="grip" data-grip aria-label="Move this highlight (drag, or use the Up and Down arrow keys)"></button>
+    <label class="keep"><input type="checkbox" class="keep-box" name="Highlights[@i].Keep" value="true" @(r.Keep ? "checked" : "") /> Keep</label>
+    <span class="row-title" data-empty="New highlight">@(string.IsNullOrWhiteSpace(r.Title) ? "New highlight" : r.Title)</span>
+    <span class="pill lead-pill" hidden>Lead</span>
+    @if (r.IsCurrent) { <span class="pill on">Approved</span> }
+    <span class="grow"></span>
+    <button type="button" class="btn btn--ghost btn--sm" data-remove-row hidden>Remove</button>
+  </div>
+  @if (!string.IsNullOrWhiteSpace(r.Why)) { <p class="why"><strong>Why picked:</strong> @r.Why</p> }
+  @if (warnings.Count > 0) { <p class="warn">Check before publishing: this contains @string.Join(" and ", warnings).</p> }
+  @if (problems.Count > 0) { <p class="warn">To fix before publishing: @string.Join(" ", problems)</p> }
+  <div class="slide-body">
+    <div class="pic">
+      <div class="thumb-box">
+        <span>No picture</span>
+        @if (hasPicture) { <img class="thumb" src="@r.ImagePath" alt="" referrerpolicy="no-referrer" loading="lazy" /> }
+        else { <img class="thumb" alt="" referrerpolicy="no-referrer" hidden /> }
+      </div>
+      <div class="pic-actions">
+        <button type="button" class="btn btn--sm" data-pick>Choose picture</button>
+        <button type="button" class="btn btn--ghost btn--sm" data-clear-pic @(string.IsNullOrWhiteSpace(r.ImagePath) ? "hidden" : "")>Remove picture</button>
+      </div>
+    </div>
+    <div>
+      <div class="grid">
+        <div class="field"><label for="@(id)-area">Area</label><input id="@(id)-area" type="text" name="Highlights[@i].Area" value="@r.Area" maxlength="40" placeholder="Security" /></div>
+        <div class="field"><label for="@(id)-version">Version</label><input id="@(id)-version" type="text" name="Highlights[@i].Version" value="@r.Version" maxlength="20" placeholder="1.8.0" /></div>
+      </div>
+      <div class="field"><label for="@(id)-title">Title</label><input id="@(id)-title" type="text" class="title-input" name="Highlights[@i].Title" value="@r.Title" maxlength="120" /></div>
+      <div class="field"><label for="@(id)-problem">Problem</label><textarea id="@(id)-problem" name="Highlights[@i].Problem" rows="2" maxlength="400">@r.Problem</textarea><span class="count"></span></div>
+      <div class="field"><label for="@(id)-fix">Fix</label><textarea id="@(id)-fix" name="Highlights[@i].Fix" rows="2" maxlength="400">@r.Fix</textarea><span class="count"></span></div>
+      <div class="field"><label for="@(id)-result">Result (leave empty if nothing in the history supports one)</label><textarea id="@(id)-result" name="Highlights[@i].Result" rows="2" maxlength="300">@r.Result</textarea><span class="count"></span></div>
+      <div class="grid">
+        <div class="field"><label for="@(id)-skills">Skill tags (separated by commas)</label><input id="@(id)-skills" type="text" name="Highlights[@i].Skills" value="@r.Skills" maxlength="200" /></div>
+        <div class="field"><label for="@(id)-link">Release link</label><input id="@(id)-link" type="text" name="Highlights[@i].LinkUrl" value="@r.LinkUrl" maxlength="500" placeholder="https://github.com/..." /></div>
+      </div>
+      <div class="grid">
+        <div class="field"><label for="@(id)-image">Picture address</label><input id="@(id)-image" type="text" class="img-input" name="Highlights[@i].ImagePath" value="@r.ImagePath" maxlength="260" placeholder="Empty shows a text card" /></div>
+        <div class="field"><label for="@(id)-alt">Picture description (for screen readers)</label><input id="@(id)-alt" type="text" class="alt-input" name="Highlights[@i].ImageAlt" value="@r.ImageAlt" maxlength="200" /></div>
+      </div>
+    </div>
+  </div>
+</div>

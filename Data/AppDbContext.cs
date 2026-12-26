@@ -11,6 +11,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Slideshow> Slideshows => Set<Slideshow>();
     public DbSet<Slide> Slides => Set<Slide>();
     public DbSet<ProjectNote> ProjectNotes => Set<ProjectNote>();
+    public DbSet<ProjectHighlight> ProjectHighlights => Set<ProjectHighlight>();
+    public DbSet<ProjectMilestone> ProjectMilestones => Set<ProjectMilestone>();
+    public DbSet<HighlightDraft> HighlightDrafts => Set<HighlightDraft>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -33,6 +36,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.Role).HasMaxLength(120);
             e.Property(x => x.Tools).HasMaxLength(200);
             e.Property(x => x.Timeframe).HasMaxLength(80);
+            e.Property(x => x.Repository).HasMaxLength(140);
             e.HasIndex(x => new { x.IsPublished, x.SortOrder });   // the landing page query
         });
 
@@ -72,6 +76,40 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.Body).HasMaxLength(400).IsRequired();
             e.HasOne(x => x.Project).WithMany(p => p.Notes)
                 .HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ProjectHighlight>(e =>
+        {
+            e.Property(x => x.Area).HasMaxLength(40).IsRequired();
+            e.Property(x => x.Version).HasMaxLength(20).IsRequired();
+            e.Property(x => x.Title).HasMaxLength(120).IsRequired();
+            e.Property(x => x.Problem).HasMaxLength(400).IsRequired();
+            e.Property(x => x.Fix).HasMaxLength(400).IsRequired();
+            e.Property(x => x.Result).HasMaxLength(300);
+            e.Property(x => x.Skills).HasMaxLength(200);
+            e.Property(x => x.LinkUrl).HasMaxLength(500);
+            e.Property(x => x.ImagePath).HasMaxLength(260);
+            e.Property(x => x.ImageAlt).HasMaxLength(200);
+            e.HasOne(x => x.Project).WithMany(p => p.Highlights)
+                .HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ProjectMilestone>(e =>
+        {
+            e.Property(x => x.Version).HasMaxLength(20).IsRequired();
+            e.Property(x => x.Text).HasMaxLength(200).IsRequired();
+            e.HasOne(x => x.Project).WithMany(p => p.Milestones)
+                .HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<HighlightDraft>(e =>
+        {
+            e.HasKey(x => x.ProjectId);   // at most one per project
+            e.Property(x => x.ProjectId).ValueGeneratedNever();
+            e.Property(x => x.BlobName).HasMaxLength(400);
+            e.Property(x => x.ContentJson).IsRequired();
+            e.HasOne(x => x.Project).WithOne(p => p.HighlightDraft)
+                .HasForeignKey<HighlightDraft>(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 

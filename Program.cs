@@ -20,6 +20,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorPages();
 builder.Services.AddScoped<SiteDataBuilder>();
 builder.Services.AddScoped<SnapshotService>();
+builder.Services.AddSingleton<HighlightStorage>();
 
 // Admin login: cookie sign-in, origin-secret gate and login lockout (see Security/AdminSecurity.cs)
 builder.Services.AddAdminSecurity(builder.Configuration);

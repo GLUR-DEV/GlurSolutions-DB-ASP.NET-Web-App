@@ -17,10 +17,31 @@ namespace GlurSolutions.Web.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+
+            modelBuilder.Entity("GlurSolutions.Web.Data.Entities.HighlightDraft", b =>
+                {
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("BlobName")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<string>("ContentJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("SavedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("ProjectId");
+
+                    b.ToTable("HighlightDrafts");
+                });
 
             modelBuilder.Entity("GlurSolutions.Web.Data.Entities.Project", b =>
                 {
@@ -46,6 +67,10 @@ namespace GlurSolutions.Web.Data.Migrations
 
                     b.Property<string>("LiveSiteUrl")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Repository")
+                        .HasMaxLength(140)
+                        .HasColumnType("nvarchar(140)");
 
                     b.Property<string>("Role")
                         .HasMaxLength(120)
@@ -92,6 +117,106 @@ namespace GlurSolutions.Web.Data.Migrations
                     b.HasIndex("IsPublished", "SortOrder");
 
                     b.ToTable("Projects");
+                });
+
+            modelBuilder.Entity("GlurSolutions.Web.Data.Entities.ProjectHighlight", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Area")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("Fix")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<string>("ImageAlt")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("ImagePath")
+                        .HasMaxLength(260)
+                        .HasColumnType("nvarchar(260)");
+
+                    b.Property<string>("LinkUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Problem")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Result")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("Skills")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("Version")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId");
+
+                    b.ToTable("ProjectHighlights");
+                });
+
+            modelBuilder.Entity("GlurSolutions.Web.Data.Entities.ProjectMilestone", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("Version")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId");
+
+                    b.ToTable("ProjectMilestones");
                 });
 
             modelBuilder.Entity("GlurSolutions.Web.Data.Entities.ProjectNote", b =>
@@ -249,6 +374,39 @@ namespace GlurSolutions.Web.Data.Migrations
                     b.ToTable("Technologies");
                 });
 
+            modelBuilder.Entity("GlurSolutions.Web.Data.Entities.HighlightDraft", b =>
+                {
+                    b.HasOne("GlurSolutions.Web.Data.Entities.Project", "Project")
+                        .WithOne("HighlightDraft")
+                        .HasForeignKey("GlurSolutions.Web.Data.Entities.HighlightDraft", "ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Project");
+                });
+
+            modelBuilder.Entity("GlurSolutions.Web.Data.Entities.ProjectHighlight", b =>
+                {
+                    b.HasOne("GlurSolutions.Web.Data.Entities.Project", "Project")
+                        .WithMany("Highlights")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Project");
+                });
+
+            modelBuilder.Entity("GlurSolutions.Web.Data.Entities.ProjectMilestone", b =>
+                {
+                    b.HasOne("GlurSolutions.Web.Data.Entities.Project", "Project")
+                        .WithMany("Milestones")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Project");
+                });
+
             modelBuilder.Entity("GlurSolutions.Web.Data.Entities.ProjectNote", b =>
                 {
                     b.HasOne("GlurSolutions.Web.Data.Entities.Project", "Project")
@@ -303,6 +461,12 @@ namespace GlurSolutions.Web.Data.Migrations
 
             modelBuilder.Entity("GlurSolutions.Web.Data.Entities.Project", b =>
                 {
+                    b.Navigation("HighlightDraft");
+
+                    b.Navigation("Highlights");
+
+                    b.Navigation("Milestones");
+
                     b.Navigation("Notes");
 
                     b.Navigation("ProjectTechnologies");

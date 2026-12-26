@@ -1,0 +1,355 @@
+using System.Text.Json;
+using GlurSolutions.Web.Data;
+using GlurSolutions.Web.Data.Entities;
+using GlurSolutions.Web.Services;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace GlurSolutions.Web.Pages.Admin;
+
+// A project's highlights and timeline. DevAssist's draft files are imported here, reviewed, and published.
+// Everything on the page is either approved (in the project's own tables, on the website) or a draft (one saved
+// HighlightDraft row, never on the website). Only Publish turns one into the other.
+[RequestSizeLimit(4 * 1024 * 1024)]
+public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminPageModel
+{
+    [BindProperty] public List<HighlightRow> Highlights { get; set; } = [];
+    [BindProperty] public List<MilestoneRow> Milestones { get; set; } = [];
+    [BindProperty] public SuggestionSet Suggestions { get; set; } = new();
+    /// <summary>The admin has read the sensitive-information warnings and wants to publish anyway.</summary>
+    [BindProperty] public bool WarningsChecked { get; set; }
+
+    public Project Project { get; private set; } = null!;
+    public HighlightDraft? Draft => Project.HighlightDraft;
+    public ReviewContent? DraftContent { get; private set; }
+    public int LiveCount => Project.Highlights.Count;
+    public bool CanUpload => storage.CanUploadPictures;
+
+    /// <summary>Draft files waiting in Azure. Null when they could not be listed. Only looked up when no draft is open.</summary>
+    public List<DraftFileInfo>? Waiting { get; private set; } = [];
+
+    public List<(int Id, string Label)> NewSkills { get; private set; } = [];
+    public List<string> UnknownSkills { get; private set; } = [];
+    public List<(string Url, string? Alt)> Pictures { get; private set; } = [];
+    public bool AskAboutWarnings { get; private set; }
+
+    public async Task<IActionResult> OnGetAsync(int projectId)
+    {
+        if (!await LoadAsync(projectId)) return NotFound();
+
+        if (DraftContent is { } draft)
+        {
+            Highlights = draft.Highlights;
+            Milestones = draft.Milestones;
+            Suggestions = draft.Suggestions;
+        }
+        else
+        {
+            Highlights = ApprovedHighlights();
+            Milestones = ApprovedMilestones();
+            if (Project.Repository is { } repository) Waiting = await storage.ListDraftsAsync(repository);
+        }
+        return await ShowAsync();
+    }
+
+    // Copies a DevAssist draft file into a saved draft. Nothing on the website changes.
+    public async Task<IActionResult> OnPostImportAsync(int projectId, string? file)
+    {
+        if (!await LoadAsync(projectId)) return NotFound();
+        if (Draft is not null) return Back("Publish or discard the open draft before importing another.");
+        if (Project.Repository is not { } repository || !HighlightStorage.BelongsTo(file, repository))
+            return Back("That draft does not belong to this project.");
+        if (string.IsNullOrWhiteSpace(Project.ChangelogUrl))
+            return Back("Add the changelog container address on the Details tab first. It is used to check the versions a draft names.");
+
+        var (text, problem) = await storage.ReadDraftAsync(file!);
+        if (text is null) return Back(problem!);
+        var versions = await storage.ListVersionsAsync(Project.ChangelogUrl);
+        if (versions is null) return Back("The project's changelogs could not be read, so the draft's versions cannot be checked. Try again.");
+
+        var (content, problems) = HighlightDraftParser.Parse(text, repository, versions);
+        if (content is null)
+        {
+            var more = problems.Count > 5 ? $" (and {problems.Count - 5} more)" : "";
+            return Back($"The draft was rejected. {string.Join(" ", problems.Take(5))}{more}");
+        }
+
+        if (content.Mode == "changes")
+        {
+            // What is already approved stays ticked at the top; the additions start unticked below it
+            content.Highlights.InsertRange(0, ApprovedHighlights());
+            var current = ApprovedMilestones();
+            var room = HighlightRules.MaxMilestones - current.Count;
+            foreach (var added in content.Milestones) added.Keep = room-- > 0;
+            content.Milestones = InOrder(current.Concat(content.Milestones));
+        }
+        else content.Milestones = InOrder(content.Milestones);
+
+        SaveDraftRow(content, file);
+        await db.SaveChangesAsync();
+        Flash("Draft imported. Tick the highlights to keep, then publish. Nothing on the website has changed yet.");
+        return RedirectToPage(new { projectId });
+    }
+
+    // Removes a draft file that was never imported
+    public async Task<IActionResult> OnPostDeleteFileAsync(int projectId, string? file)
+    {
+        if (!await LoadAsync(projectId)) return NotFound();
+        if (Project.Repository is not { } repository || !HighlightStorage.BelongsTo(file, repository))
+            return Back("That draft does not belong to this project.");
+        if (!await storage.TryDeleteDraftAsync(file!)) return Back("The draft could not be deleted from Azure. Try again.");
+        Flash("Deleted the draft.");
+        return RedirectToPage(new { projectId });
+    }
+
+    // Keeps the edits for later, finished or not
+    public async Task<IActionResult> OnPostSaveDraftAsync(int projectId)
+    {
+        if (!await LoadAsync(projectId)) return NotFound();
+        SaveDraftRow(Posted(), Draft?.BlobName);
+        await db.SaveChangesAsync();
+        Flash("Draft saved. Nothing on the website has changed.");
+        return RedirectToPage(new { projectId });
+    }
+
+    public async Task<IActionResult> OnPostDiscardAsync(int projectId)
+    {
+        if (!await LoadAsync(projectId)) return NotFound();
+        if (Draft is not { } draft) return RedirectToPage(new { projectId });
+        db.HighlightDrafts.Remove(draft);
+        await db.SaveChangesAsync();
+        Flash("Draft discarded. The approved highlights are unchanged.");
+        await DeleteSourceAsync(draft);
+        return RedirectToPage(new { projectId });
+    }
+
+    // Takes every approved highlight and milestone off the project. An open draft is kept.
+    public async Task<IActionResult> OnPostRemoveAsync(int projectId)
+    {
+        if (!await LoadAsync(projectId)) return NotFound();
+        db.ProjectHighlights.RemoveRange(Project.Highlights);
+        db.ProjectMilestones.RemoveRange(Project.Milestones);
+        Project.UpdatedUtc = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        await RefreshSnapshotAsync();
+        Flash("Removed the highlights and timeline from the website.");
+        return RedirectToPage(new { projectId });
+    }
+
+    public async Task<IActionResult> OnPostPublishAsync(int projectId)
+    {
+        if (!await LoadAsync(projectId)) return NotFound();
+        var posted = Posted();
+
+        var highlights = posted.Highlights.Where(h => h.Keep).ToList();
+        var milestones = posted.Milestones.Where(m => m.Keep).ToList();
+
+        if (highlights.Count == 0) Errors.Add("Tick at least one highlight to publish.");
+        if (highlights.Count > HighlightRules.MaxHighlights)
+            Errors.Add($"{highlights.Count} highlights are ticked. A project page shows up to {HighlightRules.MaxHighlights}.");
+        if (milestones.Count > HighlightRules.MaxMilestones)
+            Errors.Add($"{milestones.Count} milestones are ticked. The timeline shows up to {HighlightRules.MaxMilestones}.");
+        for (var i = 0; i < posted.Highlights.Count; i++)
+            if (posted.Highlights[i] is { Keep: true } h)
+                Errors.AddRange(HighlightRules.Check(h).Select(p => $"Highlight {i + 1}{Name(h.Title)}: {p}"));
+        for (var i = 0; i < posted.Milestones.Count; i++)
+            if (posted.Milestones[i] is { Keep: true } m)
+                Errors.AddRange(HighlightRules.Check(m).Select(p => $"Milestone {i + 1}{Name(m.Version)}: {p}"));
+        Errors.AddRange(HighlightRules.Check(posted.Suggestions).Select(p => $"Project details: {p}"));
+
+        if (Errors.Count == 0 && !WarningsChecked)
+        {
+            foreach (var h in highlights)
+                if (SensitiveText.Find(h.PublicText) is { Count: > 0 } found)
+                    Errors.Add($"Highlight{Name(h.Title)} contains {string.Join(" and ", found)}.");
+            foreach (var m in milestones)
+                if (SensitiveText.Find([m.Text]) is { Count: > 0 } found)
+                    Errors.Add($"Milestone{Name(m.Version)} contains {string.Join(" and ", found)}.");
+            if (SensitiveText.Find(TickedText(posted.Suggestions)) is { Count: > 0 } inDetails)
+                Errors.Add($"The suggested project details contain {string.Join(" and ", inDetails)}.");
+            AskAboutWarnings = Errors.Count > 0;
+        }
+
+        if (Errors.Count > 0)
+        {
+            // Nothing saved; the form keeps what was typed
+            Highlights = posted.Highlights;
+            Milestones = posted.Milestones;
+            Suggestions = posted.Suggestions;
+            return await ShowAsync();
+        }
+
+        db.ProjectHighlights.RemoveRange(Project.Highlights);
+        db.ProjectMilestones.RemoveRange(Project.Milestones);
+        var sort = 0;
+        foreach (var h in highlights)
+            db.ProjectHighlights.Add(new ProjectHighlight
+            {
+                ProjectId = projectId, SortOrder = ++sort,
+                Area = h.Area!.Trim(), Version = HighlightRules.CleanVersion(h.Version)!, Title = h.Title!.Trim(),
+                Problem = h.Problem!.Trim(), Fix = h.Fix!.Trim(), Result = AdminValidation.Clean(h.Result),
+                Skills = AdminValidation.Clean(string.Join(", ", HighlightRules.Tags(h.Skills))),
+                LinkUrl = AdminValidation.Clean(h.LinkUrl), ImagePath = AdminValidation.Clean(h.ImagePath), ImageAlt = AdminValidation.Clean(h.ImageAlt)
+            });
+        sort = 0;
+        foreach (var m in InOrder(milestones))
+        {
+            HighlightRules.TryDate(m.Date, out var date);
+            db.ProjectMilestones.Add(new ProjectMilestone
+            {
+                ProjectId = projectId, SortOrder = ++sort, Date = date, Version = HighlightRules.CleanVersion(m.Version)!, Text = m.Text!.Trim()
+            });
+        }
+        await ApplyAsync(posted.Suggestions);
+        Project.UpdatedUtc = DateTime.UtcNow;
+
+        var draft = Draft;
+        if (draft is not null) db.HighlightDrafts.Remove(draft);
+        await db.SaveChangesAsync();
+        await RefreshSnapshotAsync();
+
+        var message = $"Published {highlights.Count} {(highlights.Count == 1 ? "highlight" : "highlights")} and {milestones.Count} {(milestones.Count == 1 ? "milestone" : "milestones")}.";
+        if (!Project.IsPublished) message += " The project itself is still a draft, so visitors cannot see it yet.";
+        var noAlt = highlights.Count(h => !string.IsNullOrWhiteSpace(h.ImagePath) && string.IsNullOrWhiteSpace(h.ImageAlt));
+        if (noAlt > 0) message += $" {noAlt} {(noAlt == 1 ? "picture has" : "pictures have")} no description for screen readers.";
+        Flash(message);
+        if (draft is not null) await DeleteSourceAsync(draft);
+        return RedirectToPage(new { projectId });
+    }
+
+    // One picture, already converted to WebP by the page's script. Answers with JSON, as the page itself does not reload.
+    public async Task<IActionResult> OnPostPictureAsync(int projectId, IFormFile? picture)
+    {
+        var slug = await db.Projects.Where(p => p.Id == projectId).Select(p => p.Slug).FirstOrDefaultAsync();
+        if (slug is null) return NotFound();
+        if (!storage.CanUploadPictures) return Problem("Picture uploads are not set up (Storage:PicturesContainerSas).");
+        if (picture is null || picture.Length == 0) return Problem("No picture was received.");
+        if (picture.Length > HighlightStorage.MaxPictureBytes) return Problem("The picture is too large (max 3 MB).");
+
+        using var buffer = new MemoryStream();
+        await picture.CopyToAsync(buffer);
+        var bytes = buffer.ToArray();
+        if (!HighlightStorage.IsWebp(bytes)) return Problem("That file is not a WebP picture.");
+
+        var url = await storage.TryUploadPictureAsync(slug, bytes);
+        return url is null ? Problem("The picture could not be saved to Azure. Check that the upload key has not expired.") : new JsonResult(new { url });
+
+        static JsonResult Problem(string message) => new(new { error = message }) { StatusCode = 400 };
+    }
+
+    /// <summary>Why a card cannot be published yet, and anything sensitive in it.</summary>
+    public static (List<string> Problems, List<string> Warnings) Review(HighlightRow row) =>
+        row.IsBlank ? ([], []) : (HighlightRules.Check(row), SensitiveText.Find(row.PublicText));
+
+    // ---------- Helpers ----------
+
+    private async Task<bool> LoadAsync(int projectId)
+    {
+        var project = await db.Projects
+            .Include(p => p.Highlights).Include(p => p.Milestones).Include(p => p.HighlightDraft)
+            .Include(p => p.ProjectTechnologies)
+            .AsSplitQuery()
+            .FirstOrDefaultAsync(p => p.Id == projectId);
+        if (project is null) return false;
+        Project = project;
+        if (project.HighlightDraft is { } draft)
+            DraftContent = JsonSerializer.Deserialize<ReviewContent>(draft.ContentJson) ?? new ReviewContent();
+        return true;
+    }
+
+    // The extra lists the page needs around the form
+    private async Task<IActionResult> ShowAsync()
+    {
+        var skills = await db.Technologies.AsNoTracking().OrderBy(t => t.SortOrder).ToListAsync();
+        var has = Project.ProjectTechnologies.Select(pt => pt.TechnologyId).ToHashSet();
+        foreach (var name in Suggestions.Skills)
+        {
+            var match = skills.FirstOrDefault(t => t.Label.Equals(name, StringComparison.OrdinalIgnoreCase) || t.Key.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (match is null) UnknownSkills.Add(name);
+            else if (!has.Contains(match.Id) && NewSkills.All(s => s.Id != match.Id)) NewSkills.Add((match.Id, match.Label));
+        }
+
+        var slides = await db.Slides.AsNoTracking().Where(s => s.Slideshow.ProjectId == Project.Id)
+            .OrderBy(s => s.Slideshow.SortOrder).ThenBy(s => s.SortOrder)
+            .Select(s => new { s.ImagePath, s.ImageAlt }).ToListAsync();
+        Pictures = Highlights.Select(h => (Url: h.ImagePath, Alt: h.ImageAlt))
+            .Concat(Project.Highlights.Select(h => (Url: h.ImagePath, Alt: h.ImageAlt)))
+            .Append((Url: Project.CoverImagePath, Alt: Project.CoverAlt))
+            .Concat(slides.Select(s => (Url: s.ImagePath, Alt: s.ImageAlt)))
+            .Where(p => p.Url is not null && p.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && AdminValidation.ImagePathOk(p.Url))
+            .DistinctBy(p => p.Url).Select(p => (p.Url!, p.Alt)).ToList();
+        return Page();
+    }
+
+    private List<HighlightRow> ApprovedHighlights() => Project.Highlights.OrderBy(h => h.SortOrder).Select(h => new HighlightRow
+    {
+        Keep = true, IsCurrent = true, Area = h.Area, Version = h.Version, Title = h.Title, Problem = h.Problem, Fix = h.Fix,
+        Result = h.Result, Skills = h.Skills, LinkUrl = h.LinkUrl, ImagePath = h.ImagePath, ImageAlt = h.ImageAlt
+    }).ToList();
+
+    private List<MilestoneRow> ApprovedMilestones() => Project.Milestones.OrderBy(m => m.SortOrder).Select(m => new MilestoneRow
+    {
+        Keep = true, IsCurrent = true, Date = m.Date.ToString("yyyy-MM-dd"), Version = m.Version, Text = m.Text
+    }).ToList();
+
+    // Oldest first; two on the same day go by version. A row without a valid date goes last.
+    private static List<MilestoneRow> InOrder(IEnumerable<MilestoneRow> rows) => rows
+        .OrderBy(m => HighlightRules.TryDate(m.Date, out var date) ? date : DateOnly.MaxValue)
+        .ThenBy(m => Version.TryParse(HighlightRules.CleanVersion(m.Version), out var version) ? version : new Version(0, 0))
+        .ToList();
+
+    // What the form sent, without the empty rows. The parts the form does not hold come from the saved draft.
+    private ReviewContent Posted()
+    {
+        Suggestions.Skills = DraftContent?.Suggestions.Skills ?? [];
+        return new ReviewContent
+        {
+            Mode = DraftContent?.Mode, FromVersion = DraftContent?.FromVersion, ToVersion = DraftContent?.ToVersion,
+            Highlights = Highlights.Where(h => !h.IsBlank).ToList(),
+            Milestones = Milestones.Where(m => !m.IsBlank).ToList(),
+            Suggestions = Suggestions
+        };
+    }
+
+    private void SaveDraftRow(ReviewContent content, string? blobName)
+    {
+        if (Project.HighlightDraft is null) Project.HighlightDraft = new HighlightDraft { ProjectId = Project.Id };
+        Project.HighlightDraft.BlobName = blobName;
+        Project.HighlightDraft.SavedUtc = DateTime.UtcNow;
+        Project.HighlightDraft.ContentJson = JsonSerializer.Serialize(content);
+    }
+
+    private async Task ApplyAsync(SuggestionSet set)
+    {
+        if (set.UseShortDescription) Project.ShortDescription = set.ShortDescription!.Trim();
+        if (set.UseSummary) Project.Summary = set.Summary!.Trim();
+        if (set.UseTools) Project.Tools = set.Tools!.Trim();
+        if (set.UseTimeframe) Project.Timeframe = set.Timeframe!.Trim();
+
+        var has = Project.ProjectTechnologies.Select(pt => pt.TechnologyId).ToHashSet();
+        var add = await db.Technologies.Where(t => set.AddSkillIds.Contains(t.Id)).Select(t => t.Id).ToListAsync();
+        foreach (var id in add.Where(id => !has.Contains(id)))
+            Project.ProjectTechnologies.Add(new ProjectTechnology { TechnologyId = id });
+    }
+
+    private static IEnumerable<string?> TickedText(SuggestionSet set) =>
+    [
+        set.UseShortDescription ? set.ShortDescription : null, set.UseSummary ? set.Summary : null,
+        set.UseTools ? set.Tools : null, set.UseTimeframe ? set.Timeframe : null
+    ];
+
+    // The draft row is already gone by now, so a leftover file only means it is offered for import again
+    private async Task DeleteSourceAsync(HighlightDraft draft)
+    {
+        if (draft.BlobName is not null && !await storage.TryDeleteDraftAsync(draft.BlobName))
+            Fail("Done, but the draft's file could not be deleted from Azure, so it is listed here again. Delete it from the list.");
+    }
+
+    private IActionResult Back(string error)
+    {
+        Fail(error);
+        return RedirectToPage(new { projectId = Project.Id });
+    }
+
+    private static string Name(string? text) => string.IsNullOrWhiteSpace(text) ? "" : $" (\"{text.Trim()}\")";
+}

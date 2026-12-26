@@ -7,6 +7,7 @@ The website itself lives in a separate repository: [Portfolio-Website](https://g
 ## What it does
 
 - **Edits site content** in a protected `/admin` area: projects, skills, slideshows, slides and the side-panel notes.
+- **Reviews highlights written by DevAssist** (the best fixes and features from a project's changelogs, plus a timeline) and publishes only the ones I approve.
 - **Publishes snapshots** to Blob Storage after every save (`technologies.json`, `projects.json` and one `project-<slug>.json` per published project).
 - **Controls each project's buttons.** Every project has an optional **Go to live site** address and an optional **See version history** address (a changelog container address). An empty box hides that button on the site.
 - **Protects the admin** with four independent checks: Cloudflare Access, a secret header from the Cloudflare Worker, the app's own password login, and a locked-down session.
@@ -42,7 +43,8 @@ There are three paths through the system:
 | Page | What it does |
 | --- | --- |
 | Projects | List of projects with status, counts and last update. Drag a project by its handle (or use the Up and Down arrow keys on the handle) to change its order, then press Save order. Publish, unpublish and delete are immediate actions, not part of any Save. |
-| Project editor, Details tab | Title, slug, short description, summary, card picture, **Buttons** (live site and changelog container addresses), details panel (role, tools, timeframe), skills and published switch. |
+| Project editor, Details tab | Title, slug, short description, summary, card picture, **Buttons** (live site and changelog container addresses), GitHub repository, details panel (role, tools, timeframe), skills and published switch. |
+| Highlights tab | Import a DevAssist draft, tick the highlights to keep (up to 5, the first is the lead), edit them in place, drag them into order, add pictures, tick timeline milestones (up to 8) and suggested project details, then publish. **Save draft** keeps unfinished work without publishing. Highlights can also be written by hand. |
 | Slideshows and slides | The slideshows of a project (normally one *Process* and one *Improvement*) and their slides, each with a stage label, title, caption and picture. Drag a slideshow or slide by its handle (or use the Up and Down arrow keys on the handle) to change its order. |
 | Side-panel notes | The one-line *Feedback* and *What improved* notes shown beside the slideshows. Switch between the two panels, drag a note by its handle (or use the Up and Down arrow keys on the handle) to set its order within its panel. |
 | Skills | The skill pills and card tags. Drag a skill by its handle (or use the Up and Down arrow keys on the handle) to set the order of the pills and tags. One Save for every row, with a Delete checkbox. A skill still used by a project cannot be deleted. |
@@ -55,17 +57,23 @@ Every list page saves as a batch: all rows are validated first, and nothing is s
 
 ```
 Technology ──< ProjectTechnology >── Project ──< Slideshow ──< Slide
-                                        └──< ProjectNote
+                                        ├──< ProjectNote
+                                        ├──< ProjectHighlight
+                                        ├──< ProjectMilestone
+                                        └─── HighlightDraft (none or one)
 ```
 
 | Table | Key fields and limits |
 | --- | --- |
-| Projects | Slug (unique, 80), Title (120), ShortDescription (300), Summary (1000), CoverImagePath, CoverAlt, Role, Tools, Timeframe, **LiveSiteUrl, ChangelogUrl**, SortOrder, IsPublished, UpdatedUtc. Index on IsPublished and SortOrder. |
+| Projects | Slug (unique, 80), Title (120), ShortDescription (300), Summary (1000), CoverImagePath, CoverAlt, Role, Tools, Timeframe, **LiveSiteUrl, ChangelogUrl**, Repository (140, `owner/name`), SortOrder, IsPublished, UpdatedUtc. Index on IsPublished and SortOrder. |
 | Technologies | Key (unique, 40, lower-case words joined by hyphens), Label (60), SortOrder |
 | ProjectTechnologies | Many-to-many link between Projects and Technologies |
 | Slideshows | Kind (`Process` or `Improvement`, stored as text), Heading (120), SortOrder |
 | Slides | StageLabel (60), Title (120), Caption (600), ImagePath, ImageAlt, SortOrder |
 | ProjectNotes | Kind (`Feedback` or `Improved`), Heading (80), Body (400), SortOrder |
+| ProjectHighlights | Approved highlights only. Area (40), Version (20), Title (120), Problem (400), Fix (400), Result (300, optional), Skills (200, comma separated), LinkUrl (500), ImagePath, ImageAlt, SortOrder |
+| ProjectMilestones | Approved milestones only. Date, Version (20), Text (200), SortOrder |
+| HighlightDrafts | The draft being reviewed: ProjectId (key), BlobName, SavedUtc, ContentJson. Never published. |
 
 Rules:
 
@@ -74,6 +82,39 @@ Rules:
 - A project's `UpdatedUtc` refreshes whenever the project is added or changed.
 - A slide with an empty `ImagePath` shows the placeholder picture on the site.
 - Each slug becomes the project's address, for example `project-one`, shown at `projects.html?project=project-one`.
+
+## Highlight drafts
+
+DevAssist uploads a JSON file to the private `highlight-drafts` container, in the storage account of `Storage:ConnectionString`. The path is the repository in lower case, then any name: `glur-dev/portfolio-website/2026-12-26T03-40-00Z.json`. The Highlights tab lists the files for the project's **GitHub repository**.
+
+```json
+{
+  "schema": 1,
+  "repository": "GLUR-DEV/Portfolio-Website",
+  "mode": "fresh",
+  "fromVersion": "1.0.0",
+  "toVersion": "1.8.0",
+  "highlights": [
+    {
+      "area": "Performance", "version": "1.8.0", "title": "...", "problem": "...", "fix": "...", "result": null,
+      "skills": ["Cloudflare"], "hasRelease": true, "commit": null, "why": "..."
+    }
+  ],
+  "milestones": [{ "date": "2026-12-26", "version": "1.8.0", "text": "..." }],
+  "suggestions": { "shortDescription": "...", "summary": "...", "tools": "...", "timeframe": "...", "skills": ["C#"] }
+}
+```
+
+- `mode` is `fresh` (publishing replaces the approved highlights) or `changes` (the additions are listed under the approved ones, which stay ticked).
+- The admin builds the link itself: the release when `hasRelease` is true, otherwise the `commit` id.
+- **A draft is rejected** when it is malformed, over 256 KB, has more than 12 highlights or 20 milestones, belongs to another repository, or names a version that has no file in the project's changelog container. Import therefore needs the changelog container address to be filled in.
+- Text over a limit is imported with a note on the card, and cannot be published until it is shortened.
+- Before publishing, ticked text is checked for email addresses, phone numbers, street and IP addresses, and anything like a password or key. Publishing then needs an extra tick. This is a safety net, not a guarantee: read the text.
+- The draft file is deleted once the draft is published or discarded.
+
+Pictures are chosen from the project's existing ones or uploaded. The browser shrinks them to 1600 pixels at most and converts them to WebP, which also removes hidden details such as GPS location.
+
+In the snapshot, `project-<slug>.json` gains `highlights` (lead first) and `milestones` (oldest first). Both are empty until the first publish, and a website that does not know them ignores them.
 
 ## Publishing flow
 
@@ -113,7 +154,7 @@ Cloudflare Access sits in front of `/admin` as an extra sign-in layer (configure
 | Visitor IP | `X-Client-Ip` or `CF-Connecting-IP` is trusted only when the origin secret is valid. |
 | Forgery | Login, logout and every admin form carry antiforgery tokens. The antiforgery cookie `glur.af` is SameSite=Lax, Secure and HttpOnly. Logout is POST only. |
 | Redirects | After login only paths starting `/Admin` on this site are accepted. |
-| Response headers on `/Admin` | `Cache-Control: no-store`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex, nofollow` and a Content-Security-Policy with no framing, forms posting to self only and no outside sources. |
+| Response headers on `/Admin` | `Cache-Control: no-store`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex, nofollow` and a Content-Security-Policy with no framing, forms and scripts sending to self only, and no outside sources apart from https pictures. |
 | Discoverability | No links to `/Admin` on the public site, and it is not listed in `robots.txt`. |
 
 ## Endpoints
@@ -147,7 +188,11 @@ dotnet user-secrets set "Seed:Enabled" "true"
 dotnet run
 ```
 
-Then open `https://localhost:7080/Admin`. In Development the admin only answers requests from your own computer. The local connection string is in `appsettings.Development.json` (LocalDB). To test publishing, also set `Storage:ConnectionString` in user-secrets. Without it, saves still work and the admin shows a "cached copy could not be updated" warning.
+Then open `https://localhost:7080/Admin`. In Development the admin only answers requests from your own computer. The local connection string is in `appsettings.Development.json` (LocalDB).
+
+> **Check user-secrets first.** `ConnectionStrings:DefaultConnection` in user-secrets overrides LocalDB. If it holds the live connection string, `dotnet run` applies new migrations to the **live** database on start-up and edits the live content.
+
+ To test publishing, also set `Storage:ConnectionString` in user-secrets. Without it, saves still work and the admin shows a "cached copy could not be updated" warning.
 
 ## Configuration
 
@@ -160,7 +205,8 @@ Never commit secrets. Use user-secrets locally and Azure App Service settings in
 | `Admin:Username` | Single admin account name | For `/Admin` to exist |
 | `Admin:PasswordHash` | Output of `hash-password`, never the plain password | For `/Admin` to exist |
 | `Admin:OriginSecret` | Long random string the Worker sends as `X-Origin-Secret`. Must match the Worker's `ADMIN_ORIGIN_SECRET`. | Production |
-| `Storage:ConnectionString` | Blob Storage account for the `snapshots` container | For publishing |
+| `Storage:ConnectionString` | Blob Storage account for the `snapshots` and `highlight-drafts` containers | For publishing |
+| `Storage:PicturesContainerSas` | Address of the public pictures container followed by a SAS with only the **Create** permission, for example `https://account.blob.core.windows.net/images?sv=...`. Without it uploads are switched off. Uploads stop when the SAS expires. | For picture uploads |
 | `Snapshot:Key` | Protects `POST /internal/snapshot` | For manual rebuilds |
 
 ## Database and migrations
@@ -176,7 +222,7 @@ Never commit secrets. Use user-secrets locally and Azure App Service settings in
 - **Create a migration** after changing an entity: `dotnet ef migrations add <Name>`, then commit the generated files in `Data/Migrations/`.
 - **Seeding** is off by default and only runs when `Seed:Enabled` is true and no projects exist, so deleted placeholders never reappear.
 
-Migrations so far: `InitialCreate` (the six tables) and `AddProjectLinks` (adds `LiveSiteUrl` and `ChangelogUrl` to Projects).
+Migrations so far: `InitialCreate` (the six tables), `AddProjectLinks` (adds `LiveSiteUrl` and `DesignNotesUrl` to Projects), `RenameDesignNotesUrlToChangelogUrl`, and `AddHighlights` (v1.10.0: `Projects.Repository` and the `ProjectHighlights`, `ProjectMilestones` and `HighlightDrafts` tables; it only adds).
 
 ## Azure SQL serverless behaviour
 
@@ -198,7 +244,7 @@ Migrations so far: `InitialCreate` (the six tables) and `AddProjectLinks` (adds 
 Program.cs               Start-up, database, security and the /healthz and /internal/snapshot endpoints
 Api/SiteDtos.cs          Shape of the JSON written to the snapshots
 Data/                    AppDbContext, entities, seeder and EF Core migrations
-Services/                SiteDataBuilder (reads published data) and SnapshotService (writes it to Blob Storage)
+Services/                SiteDataBuilder (reads published data), SnapshotService (writes it to Blob Storage) and the highlight draft reading, checking and storage
 Security/                Admin gate, cookie login, password hashing, login throttle and the hash-password command
 Pages/Admin/             The admin Razor Pages, shared layout, styles and project tabs
 Pages/Index.cshtml       Small landing page for the back end's own address
@@ -214,4 +260,5 @@ Reference/               Static copies of the public site's pages, kept for refe
 - The app signs in with the database admin login rather than a limited read/write SQL user.
 - There is no audit log of admin changes and no automated tests yet.
 - Picture addresses must be full `https://` URLs (for example Blob Storage). Uploaded files and relative paths will not appear on glursolutions.com.
+- A picture that is uploaded and then not used, or later replaced, stays in the pictures container.
 - If a snapshot refresh fails, the site catches up on the next save or a manual `POST /internal/snapshot`.

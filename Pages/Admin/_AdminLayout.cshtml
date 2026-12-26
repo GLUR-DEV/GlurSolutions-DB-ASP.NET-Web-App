@@ -48,7 +48,12 @@
         {
           <a class="btn btn--ghost" href="@cancelUrl">Cancel</a>
         }
-        <button type="submit" form="editor" class="btn btn--primary">@saveLabel</button>
+        @if (ViewData["DraftUrl"] is string draftUrl)
+        {
+          @* Listed first, so pressing Enter in a text box saves the draft and never publishes *@
+          <button type="submit" form="editor" formaction="@draftUrl" class="btn">Save draft</button>
+        }
+        <button type="submit" form="editor" class="btn btn--primary" id="save-main">@saveLabel</button>
       </div>
     </div>
   }
@@ -203,7 +208,8 @@
         markDirty();
       });
 
-      // "Add another": copy the empty row at the bottom of the list, give it fresh field names and clear it
+      // "Add another": copy the empty row at the bottom of the list (or the one in the button's data-template),
+      // give it fresh field names and clear it
       document.addEventListener('click', e => {
         const remove = e.target.closest('[data-remove-row]');
         if (remove) {
@@ -214,17 +220,19 @@
         const add = e.target.closest('[data-add]');
         if (!add) return;
         const list = document.querySelector(add.dataset.add);
-        const proto = list && list.querySelector('[data-new]');
+        const proto = list && (add.dataset.template
+          ? document.querySelector(add.dataset.template).content.querySelector('[data-row]')
+          : list.querySelector('[data-new]'));
         if (!proto) return;
 
         const copy = proto.cloneNode(true);
         const index = ++nextIndex;
         const count = list.querySelectorAll('[data-row]').length;
         copy.querySelectorAll('input, select, textarea').forEach(field => {
-          if (field.name === 'Rows.index') { field.value = index; return; }
-          if (field.name) field.name = field.name.replace(/Rows\[\d+\]/, 'Rows[' + index + ']');
+          if (/^\w+\.index$/.test(field.name)) { field.value = index; return; }
+          if (field.name) field.name = field.name.replace(/^(\w+)\[\d+\]/, '$1[' + index + ']');
           if (field.type === 'hidden') { if (/\.Id$/.test(field.name)) field.value = '0'; }
-          else if (field.type === 'checkbox') field.checked = false;
+          else if (field.type === 'checkbox') field.checked = field.defaultChecked;
           else if (field.type === 'number') field.value = String(count + 1);
           else if (field.tagName === 'SELECT') field.selectedIndex = 0;
           else field.value = '';

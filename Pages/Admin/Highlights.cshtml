@@ -1,0 +1,306 @@
+@page "{projectId:int}"
+@using GlurSolutions.Web.Services
+@model HighlightsModel
+@{
+    var projectId = Model.Project.Id;
+    ViewData["Title"] = "Highlights";
+    ViewData["SaveLabel"] = "Publish";
+    ViewData["DraftUrl"] = Url.Page("Highlights", "SaveDraft", new { projectId });
+    ViewData["CancelUrl"] = Url.Page("Index");
+    ViewData["ProjectId"] = projectId;
+    ViewData["ProjectTab"] = "highlights";
+    ViewData["LiveSlug"] = Model.Project.Slug;
+    var s = Model.Suggestions;
+    var content = Model.DraftContent;
+    var hasSuggestions = s.ShortDescription is not null || s.Summary is not null || s.Tools is not null || s.Timeframe is not null
+        || Model.NewSkills.Count > 0 || Model.UnknownSkills.Count > 0;
+    var details = new (string Name, string Label, bool Use, string? Text, string? Now, int Max)[]
+    {
+        ("ShortDescription", "Short description", s.UseShortDescription, s.ShortDescription, Model.Project.ShortDescription, 300),
+        ("Summary", "Summary", s.UseSummary, s.Summary, Model.Project.Summary, 1000),
+        ("Tools", "Tools", s.UseTools, s.Tools, Model.Project.Tools, 200),
+        ("Timeframe", "Timeframe", s.UseTimeframe, s.Timeframe, Model.Project.Timeframe, 80),
+    };
+}
+<style>
+  .keep { display:inline-flex; align-items:center; gap:8px; margin:0; padding:5px 10px; border:1px solid var(--border); border-radius:8px; color:var(--text); cursor:pointer; }
+  .keep:has(input:checked) { border-color:var(--green); background:rgba(127,184,150,.12); }
+  .row-card:has(.keep-box:not(:checked)) { background:transparent; border-style:dashed; }
+  .hl .row-title { overflow-wrap:anywhere; }
+  .why, .warn { font-size:13px; margin:0 0 12px; color:var(--muted); overflow-wrap:anywhere; }
+  .why strong { color:var(--text); }
+  .warn { color:var(--danger); }
+  .pic-actions { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 0; }
+  .ms { padding:12px 16px; }
+  .ms-grid { display:grid; grid-template-columns:auto 160px 100px minmax(0,1fr) auto; gap:12px; align-items:end; }
+  .ms .keep { min-height:43px; }
+  .ms .warn { margin:10px 0 0; }
+  input[type=date], input[type=url] { width:100%; padding:10px 12px; background:var(--bg-deep); color:var(--text); border:1px solid var(--border); border-radius:8px; font:inherit; }
+  .section { margin:32px 0 12px; }
+  .section p { margin:0; }
+  .files { list-style:none; margin:0; padding:0; }
+  .files li { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--border); }
+  .files .grow { flex:1; }
+  .now { font-size:13px; color:var(--faint); margin:4px 0 0; overflow-wrap:anywhere; }
+  .use { display:inline-flex; align-items:center; gap:8px; color:var(--text); cursor:pointer; }
+  dialog { width:min(760px, calc(100vw - 32px)); max-height:85vh; padding:20px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:var(--radius); }
+  dialog::backdrop { background:rgba(0,0,0,.6); }
+  .pics { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:12px; margin:16px 0; }
+  .pics button { padding:0; border:2px solid var(--border); border-radius:10px; overflow:hidden; background:var(--bg-deep); aspect-ratio:16/10; }
+  .pics button:hover { border-color:var(--green); }
+  .pics img { display:block; width:100%; height:100%; object-fit:cover; }
+  .dialog-foot { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .dialog-foot .grow { flex:1; }
+  @@media (max-width:720px) {
+    .ms-grid { grid-template-columns:1fr 1fr; }
+    .ms-grid .keep, .ms-text { grid-column:1 / -1; }
+    .ms-grid .keep { justify-self:start; }
+    .savebar-in { flex-wrap:wrap; }
+    .savebar .save-state { width:100%; }
+  }
+</style>
+<p class="crumb"><a asp-page="Index">Projects</a> &rsaquo; <a asp-page="Project" asp-route-id="@projectId">@Model.Project.Title</a> &rsaquo; Highlights</p>
+<div class="head"><h1>Highlights</h1></div>
+<partial name="_ProjectTabs" />
+
+@if (Model.Draft is { } draft)
+{
+  <div class="card">
+    <h2>Draft open@(content?.ToVersion is { } to ? $", covering up to v{to}" : "")</h2>
+    <p class="sub">
+      Saved @draft.SavedUtc.ToString("d MMM yyyy, HH:mm") UTC. None of this is on the website until you publish.
+      @if (Model.LiveCount == 0) { <text>This project has no approved highlights yet.</text> }
+      else if (content?.Mode == "fresh") { <text><strong>This is a fresh draft:</strong> publishing replaces the @Model.LiveCount approved now.</text> }
+      else { <text>Approved highlights are marked. Unticking one takes it off the website when you publish.</text> }
+    </p>
+    <form method="post" asp-page-handler="Discard" asp-route-projectId="@projectId" class="inline" onsubmit="return confirm('Discard this draft and everything typed into it? The approved highlights stay as they are.')">
+      <button type="submit" class="btn btn--danger btn--sm">Discard draft</button>
+    </form>
+  </div>
+}
+else
+{
+  <div class="card">
+    <h2>Drafts from DevAssist</h2>
+    @if (Model.Project.Repository is null)
+    {
+      <p class="sub">Fill in <strong>GitHub repository</strong> on the <a asp-page="Project" asp-route-id="@projectId">Details tab</a> to see drafts for this project.</p>
+    }
+    else if (Model.Waiting is null)
+    {
+      <p class="warn">The drafts could not be read from Azure. Reload the page to try again. You can still edit below.</p>
+    }
+    else if (Model.Waiting.Count == 0)
+    {
+      <p class="sub">No new drafts for @Model.Project.Repository. Run the highlights preset in DevAssist, or add highlights by hand below.</p>
+    }
+    else
+    {
+      <ul class="files">
+        @foreach (var f in Model.Waiting)
+        {
+          <li>
+            <span>Uploaded @(f.UploadedUtc?.UtcDateTime.ToString("d MMM yyyy, HH:mm")) UTC</span>
+            <span class="grow"></span>
+            <form method="post" asp-page-handler="Import" asp-route-projectId="@projectId" class="inline"><input type="hidden" name="file" value="@f.Name" /><button type="submit" class="btn btn--sm">Import</button></form>
+            <form method="post" asp-page-handler="DeleteFile" asp-route-projectId="@projectId" class="inline" onsubmit="return confirm('Delete this draft without importing it?')"><input type="hidden" name="file" value="@f.Name" /><button type="submit" class="btn btn--danger btn--sm">Delete</button></form>
+          </li>
+        }
+      </ul>
+    }
+  </div>
+}
+
+@if (Model.Errors.Count > 0)
+{
+  <div class="errors" role="alert">
+    <strong>@(Model.AskAboutWarnings ? "Not published yet. Please check this text:" : "Nothing was published.")</strong>
+    <ul>@foreach (var problem in Model.Errors) { <li>@problem</li> }</ul>
+    @if (Model.AskAboutWarnings)
+    {
+      <p></p>
+      <label class="use"><input type="checkbox" form="editor" name="WarningsChecked" value="true" /> I have checked it, and it is fine to be public</label>
+    }
+  </div>
+}
+
+<form method="post" id="editor" asp-page-handler="Publish" asp-route-projectId="@projectId">
+  <div class="section">
+    <h2>Highlights</h2>
+    <p class="muted">Tick up to @HighlightRules.MaxHighlights and drag them into order. The first ticked one is the lead. Unticked ones are dropped when you publish.</p>
+  </div>
+  <div id="highlights" data-sortable>
+    @for (var i = 0; i < Model.Highlights.Count; i++) { <partial name="_HighlightCard" model="(i, Model.Highlights[i])" /> }
+  </div>
+  <button type="button" class="btn btn--ghost add-row" data-add="#highlights" data-template="#highlight-template">+ Add a highlight</button>
+
+  <div class="section">
+    <h2>Timeline</h2>
+    <p class="muted">Tick 5 to @HighlightRules.MaxMilestones key moments. They are always shown oldest first.</p>
+  </div>
+  <div id="milestones">
+    @for (var i = 0; i < Model.Milestones.Count; i++) { <partial name="_MilestoneRow" model="(i, Model.Milestones[i])" /> }
+  </div>
+  <button type="button" class="btn btn--ghost add-row" data-add="#milestones" data-template="#milestone-template">+ Add a milestone</button>
+
+  @if (hasSuggestions)
+  {
+    <div class="section">
+      <h2>Suggested project details</h2>
+      <p class="muted">Tick the ones to use. The rest of the project stays as it is.</p>
+    </div>
+    <div class="card">
+      @foreach (var d in details.Where(d => d.Text is not null))
+      {
+        <div class="field">
+          <label class="use"><input type="checkbox" name="Suggestions.Use@(d.Name)" value="true" @(d.Use ? "checked" : "") /> @d.Label: use this text</label>
+          <textarea name="Suggestions.@d.Name" rows="@(d.Max > 250 ? 3 : 1)" maxlength="@d.Max" aria-label="@d.Label">@d.Text</textarea>
+          <span class="count"></span>
+          <p class="now">Now: @(string.IsNullOrWhiteSpace(d.Now) ? "empty" : d.Now)</p>
+        </div>
+      }
+      @if (Model.NewSkills.Count > 0)
+      {
+        <p class="muted">Skills to add to this project</p>
+        <div class="chips">
+          @foreach (var (skillId, label) in Model.NewSkills)
+          {
+            <label class="chip"><input type="checkbox" name="Suggestions.AddSkillIds" value="@skillId" @(s.AddSkillIds.Contains(skillId) ? "checked" : "") /> @label</label>
+          }
+        </div>
+      }
+      @if (Model.UnknownSkills.Count > 0)
+      {
+        <p class="now">Also suggested, but not on your <a asp-page="Technologies">Skills</a> page: @string.Join(", ", Model.UnknownSkills)</p>
+      }
+    </div>
+  }
+</form>
+
+@if (Model.LiveCount > 0)
+{
+  <div class="section">
+    <form method="post" asp-page-handler="Remove" asp-route-projectId="@projectId" class="inline" onsubmit="return confirm('Take all approved highlights and the timeline off this project? This cannot be undone.')">
+      <button type="submit" class="btn btn--danger btn--sm">Remove highlights from the website</button>
+    </form>
+  </div>
+}
+
+<template id="highlight-template"><partial name="_HighlightCard" model="(0, new HighlightRow { Keep = true })" /></template>
+<template id="milestone-template"><partial name="_MilestoneRow" model="(0, new MilestoneRow { Keep = true })" /></template>
+
+<dialog id="picker" aria-labelledby="picker-title">
+  <h2 id="picker-title">Choose a picture</h2>
+  <div class="pics">
+    @foreach (var (url, alt) in Model.Pictures)
+    {
+      <button type="button" data-url="@url" data-alt="@alt" aria-label="Use picture: @(string.IsNullOrWhiteSpace(alt) ? url.Split('/').Last() : alt)"><img src="@url" alt="" referrerpolicy="no-referrer" loading="lazy" /></button>
+    }
+  </div>
+  @if (Model.Pictures.Count == 0) { <p class="muted">This project has no pictures yet.</p> }
+  <div class="dialog-foot">
+    @if (Model.CanUpload)
+    {
+      <button type="button" class="btn" id="upload-btn">Upload from this device</button>
+      <input type="file" id="upload-file" accept="image/png,image/jpeg,image/webp" hidden />
+    }
+    else { <span class="muted">Uploads are not set up yet (see Storage:PicturesContainerSas in the README).</span> }
+    <span id="upload-state" class="muted" role="status"></span>
+    <span class="grow"></span>
+    <button type="button" class="btn btn--ghost" id="picker-close">Close</button>
+  </div>
+</dialog>
+
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    const form = document.getElementById('editor');
+    const list = document.getElementById('highlights');
+    const publish = document.getElementById('save-main');
+
+    // The Publish button's number, and the Lead label on the first ticked card
+    const refresh = () => {
+      const ticked = list.querySelectorAll('.keep-box:checked');
+      publish.textContent = 'Publish ' + ticked.length;
+      publish.disabled = ticked.length === 0 || ticked.length > @HighlightRules.MaxHighlights;
+      publish.title = ticked.length > @HighlightRules.MaxHighlights ? 'Up to @HighlightRules.MaxHighlights highlights can be ticked' : '';
+      list.querySelectorAll('.lead-pill').forEach(p => { p.hidden = true; });
+      if (ticked.length) ticked[0].closest('[data-row]').querySelector('.lead-pill').hidden = false;
+    };
+    refresh();
+    form.addEventListener('change', refresh);
+    new MutationObserver(refresh).observe(list, { childList: true });   // added, removed or moved
+
+    form.addEventListener('input', e => {
+      const row = e.target.closest('[data-row]');
+      if (e.target.matches('.title-input')) row.querySelector('.row-title').textContent = e.target.value.trim() || 'New highlight';
+      if (e.target.matches('.img-input')) row.querySelector('[data-clear-pic]').hidden = !e.target.value.trim();
+    });
+
+    // ---------- Pictures ----------
+    const picker = document.getElementById('picker');
+    const state = document.getElementById('upload-state');
+    const file = document.getElementById('upload-file');
+    const upload = document.getElementById('upload-btn');
+    let card = null;       // the highlight the picture is for
+
+    const setPicture = (row, url, alt) => {
+      const address = row.querySelector('.img-input');
+      address.value = url;
+      row.querySelector('.alt-input').value = alt || '';
+      address.dispatchEvent(new Event('input', { bubbles: true }));   // preview, Remove button and "Unsaved changes"
+    };
+
+    list.addEventListener('click', e => {
+      const row = e.target.closest('[data-row]');
+      if (e.target.closest('[data-pick]')) { card = row; state.textContent = ''; picker.showModal(); }
+      if (e.target.closest('[data-clear-pic]')) setPicture(row, '', '');
+    });
+    picker.addEventListener('click', e => {
+      const choice = e.target.closest('[data-url]');
+      if (choice) { setPicture(card, choice.dataset.url, choice.dataset.alt); picker.close(); }
+    });
+    document.getElementById('picker-close').addEventListener('click', () => picker.close());
+    if (!upload) return;
+
+    // Shrinks the picture and turns it into WebP here in the browser. Redrawing it also drops hidden details such as GPS.
+    const toWebp = async source => {
+      const picture = await createImageBitmap(source);
+      const scale = Math.min(1, 1600 / Math.max(picture.width, picture.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(picture.width * scale));
+      canvas.height = Math.max(1, Math.round(picture.height * scale));
+      canvas.getContext('2d').drawImage(picture, 0, 0, canvas.width, canvas.height);
+      const webp = await new Promise(done => canvas.toBlob(done, 'image/webp', 0.85));
+      if (!webp || webp.type !== 'image/webp') throw new Error('This browser cannot save WebP pictures. Try Chrome, Edge or Firefox.');
+      return webp;
+    };
+
+    upload.addEventListener('click', () => file.click());
+    file.addEventListener('change', async () => {
+      const source = file.files[0];
+      file.value = '';
+      if (!source) return;
+      const target = card;      // the dialog may be reopened for another card before this finishes
+      upload.disabled = true;
+      state.textContent = 'Uploading...';
+      try {
+        const webp = await toWebp(source).catch(err => { throw err instanceof DOMException ? new Error('That file could not be read as a picture.') : err; });
+        const body = new FormData();
+        body.append('picture', webp, 'picture.webp');
+        body.append('__RequestVerificationToken', form.querySelector('[name=__RequestVerificationToken]').value);
+        const reply = await fetch(location.pathname + '?handler=Picture', { method: 'POST', body });
+        if (reply.redirected) throw new Error('You have been signed out. Sign in again in another tab, then retry.');
+        const answer = await reply.json().catch(() => ({}));
+        if (!reply.ok || !answer.url) throw new Error(answer.error || 'The upload failed. Try again.');
+        setPicture(target, answer.url, '');
+        if (picker.open && card === target) picker.close();
+        target.querySelector('.alt-input').focus();
+      } catch (err) {
+        state.textContent = err.message;
+      } finally {
+        upload.disabled = false;
+        if (state.textContent === 'Uploading...') state.textContent = '';
+      }
+    });
+  });
+</script>

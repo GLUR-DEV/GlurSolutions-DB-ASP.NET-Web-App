@@ -32,6 +32,9 @@ public class Project
     /// behind its "See version history" button. Empty hides the button.</summary>
     public string? ChangelogUrl { get; set; }
 
+    /// <summary>The project's GitHub repository as "owner/name". DevAssist's highlight drafts are matched to the project by it.</summary>
+    public string? Repository { get; set; }
+
     /// <summary>Lower numbers appear first.</summary>
     public int SortOrder { get; set; }
 
@@ -43,4 +46,7 @@ public class Project
     public List<ProjectTechnology> ProjectTechnologies { get; set; } = [];
     public List<Slideshow> Slideshows { get; set; } = [];
     public List<ProjectNote> Notes { get; set; } = [];
+    public List<ProjectHighlight> Highlights { get; set; } = [];
+    public List<ProjectMilestone> Milestones { get; set; } = [];
+    public HighlightDraft? HighlightDraft { get; set; }
 }
