@@ -117,8 +117,10 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
         foreach (var row in rows)
             if (content.Highlights.FirstOrDefault(h => h.Key == row.Key) is { } match)
             {
-                // A failed retake keeps the pictures that were there and only says why
-                if (row.ImagePath is null) match.PictureNote = row.PictureNote; else match.TakePictures(row);
+                // A retake that did not work out keeps the pictures that were there: what it made is offered beside them, or it only says why
+                if (row.ImagePath is not null) match.TakePictures(row);
+                else if (row.Unused is not null) match.Unused = row.Unused;
+                else match.PictureNote = row.PictureNote;
                 changed.Add($"\"{match.Title}\"");
             }
         if (changed.Count == 0)
@@ -139,15 +141,21 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
     // A picture that never arrived must not block the rest of the draft. False when storage could not be read.
     private async Task<bool> DropMissingPicturesAsync(string file, List<HighlightRow> rows)
     {
-        if (!rows.SelectMany(r => r.PicturePaths).Any(p => p is not null)) return true;
+        var sets = rows.SelectMany(r => new[] { r, r.Unused }).OfType<PictureSet>().ToList();
+        if (!sets.SelectMany(s => s.PicturePaths).Any(p => p is not null)) return true;
         if (await storage.ListDraftPicturesAsync(file) is not { } uploaded) return false;
-        foreach (var row in rows)
+        foreach (var set in sets)
         {
-            var had = (row.ImagePath, row.BeforeImagePath);
-            row.ReplacePictures(p => p is not null && uploaded.Contains(p) ? p : null);
-            if (row.ImagePath is null) row.BeforeImagePath = null;     // a Before picture means nothing on its own
-            row.TidyPictures();
-            if (had != (row.ImagePath, row.BeforeImagePath)) row.PictureNote = "A picture was missing from the draft's files.";
+            var had = (set.ImagePath, set.BeforeImagePath);
+            set.ReplacePictures(p => p is not null && uploaded.Contains(p) ? p : null);
+            if (set.ImagePath is null) set.BeforeImagePath = null;     // a Before picture means nothing on its own
+            set.TidyPictures();
+            if (had != (set.ImagePath, set.BeforeImagePath)) set.PictureNote = "A picture was missing from the draft's files.";
+        }
+        foreach (var row in rows.Where(r => r.Unused is { HasPicture: false }))
+        {
+            row.PictureNote = $"{row.PictureNote} (The unused picture was missing from the draft's files.)".TrimStart();
+            row.Unused = null;
         }
         return true;
     }
@@ -398,6 +406,8 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
     private ReviewContent Posted()
     {
         Suggestions.Skills = DraftContent?.Suggestions.Skills ?? [];
+        foreach (var h in Highlights)
+            if (h.Unused is { HasPicture: false } && !h.HasPicture) h.Unused = null;     // removed by hand, so there is nothing to switch
         return new ReviewContent
         {
             Mode = DraftContent?.Mode, FromVersion = DraftContent?.FromVersion, ToVersion = DraftContent?.ToVersion,

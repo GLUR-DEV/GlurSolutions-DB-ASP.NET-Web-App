@@ -20,7 +20,52 @@ public class ReviewContent
     public SuggestionSet Suggestions { get; set; } = new();
 }
 
-public class HighlightRow
+/// <summary>One or two pictures and everything that describes them: "After" (or the only one), then "Before". Each has a
+/// close-up for the card and the whole screen. An address is public (https://...), or "draft:..." for a picture that is still
+/// in the private drafts container.</summary>
+public class PictureSet
+{
+    public string? ImagePath { get; set; }
+    public string? ImageFullPath { get; set; }
+    public string? ImageAlt { get; set; }
+    public string? BeforeVersion { get; set; }
+    public string? BeforeImagePath { get; set; }
+    public string? BeforeImageFullPath { get; set; }
+    public string? BeforeImageAlt { get; set; }
+    public bool SampleData { get; set; }
+    public string? PictureNote { get; set; } // what DevAssist says about them, or why there are none; never published
+
+    public IEnumerable<string?> PicturePaths => [ImagePath, ImageFullPath, BeforeImagePath, BeforeImageFullPath];
+    public bool HasPicture => !string.IsNullOrWhiteSpace(ImagePath) || !string.IsNullOrWhiteSpace(BeforeImagePath);
+
+    /// <summary>Swaps picture addresses, for example private ones for the public copies.</summary>
+    public void ReplacePictures(Func<string?, string?> change)
+    {
+        ImagePath = change(ImagePath);
+        ImageFullPath = change(ImageFullPath);
+        BeforeImagePath = change(BeforeImagePath);
+        BeforeImageFullPath = change(BeforeImageFullPath);
+    }
+
+    /// <summary>Takes over the pictures of another set and everything that describes them.</summary>
+    public void TakePictures(PictureSet from)
+    {
+        (ImagePath, ImageFullPath, ImageAlt) = (from.ImagePath, from.ImageFullPath, from.ImageAlt);
+        (BeforeImagePath, BeforeImageFullPath, BeforeImageAlt) = (from.BeforeImagePath, from.BeforeImageFullPath, from.BeforeImageAlt);
+        (BeforeVersion, SampleData, PictureNote) = (from.BeforeVersion, from.SampleData, from.PictureNote);
+    }
+
+    /// <summary>Drops what is left over from a picture that was removed.</summary>
+    public void TidyPictures()
+    {
+        if (string.IsNullOrWhiteSpace(ImagePath)) (ImagePath, ImageFullPath, ImageAlt) = (null, null, null);
+        if (string.IsNullOrWhiteSpace(BeforeImagePath))
+            (BeforeImagePath, BeforeImageFullPath, BeforeImageAlt, BeforeVersion) = (null, null, null, null);
+        if (!HasPicture) SampleData = false;
+    }
+}
+
+public class HighlightRow : PictureSet
 {
     public bool Keep { get; set; }
     public bool IsCurrent { get; set; }      // already approved, as opposed to a new suggestion
@@ -34,50 +79,14 @@ public class HighlightRow
     public string? Skills { get; set; }      // comma separated
     public string? LinkUrl { get; set; }
 
-    // The pictures: "After" (or the only one), then "Before". Each has a close-up for the card and the whole screen.
-    // An address is public (https://...), or "draft:..." for a picture that is still in the private drafts container.
-    public string? ImagePath { get; set; }
-    public string? ImageFullPath { get; set; }
-    public string? ImageAlt { get; set; }
-    public string? BeforeVersion { get; set; }
-    public string? BeforeImagePath { get; set; }
-    public string? BeforeImageFullPath { get; set; }
-    public string? BeforeImageAlt { get; set; }
-    public bool SampleData { get; set; }
-
     public string? Why { get; set; }         // why DevAssist picked it; never published
-    public string? PictureNote { get; set; } // why DevAssist could not take a picture; never published
+
+    /// <summary>Pictures that DevAssist did not find good enough. Never published from here: "Use these pictures" swaps them
+    /// with the ones above. Empty (not null) once that is done and there was nothing to swap with, so it can be undone.</summary>
+    public PictureSet? Unused { get; set; }
 
     public bool IsBlank => new[] { Area, Version, Title, Problem, Fix, Result, Skills, LinkUrl, ImagePath, ImageAlt, BeforeImagePath, BeforeImageAlt }
         .All(string.IsNullOrWhiteSpace);
-
-    public IEnumerable<string?> PicturePaths => [ImagePath, ImageFullPath, BeforeImagePath, BeforeImageFullPath];
-
-    /// <summary>Swaps picture addresses, for example private ones for the public copies.</summary>
-    public void ReplacePictures(Func<string?, string?> change)
-    {
-        ImagePath = change(ImagePath);
-        ImageFullPath = change(ImageFullPath);
-        BeforeImagePath = change(BeforeImagePath);
-        BeforeImageFullPath = change(BeforeImageFullPath);
-    }
-
-    /// <summary>Takes over the pictures of another row and everything that describes them.</summary>
-    public void TakePictures(HighlightRow from)
-    {
-        (ImagePath, ImageFullPath, ImageAlt) = (from.ImagePath, from.ImageFullPath, from.ImageAlt);
-        (BeforeImagePath, BeforeImageFullPath, BeforeImageAlt) = (from.BeforeImagePath, from.BeforeImageFullPath, from.BeforeImageAlt);
-        (BeforeVersion, SampleData, PictureNote) = (from.BeforeVersion, from.SampleData, from.PictureNote);
-    }
-
-    /// <summary>Drops what is left over from a picture that was removed.</summary>
-    public void TidyPictures()
-    {
-        if (string.IsNullOrWhiteSpace(ImagePath)) (ImagePath, ImageFullPath, ImageAlt) = (null, null, null);
-        if (string.IsNullOrWhiteSpace(BeforeImagePath))
-            (BeforeImagePath, BeforeImageFullPath, BeforeImageAlt, BeforeVersion) = (null, null, null, null);
-        if (ImagePath is null && BeforeImagePath is null) SampleData = false;
-    }
 
     /// <summary>The text visitors would read, for the sensitive-information check.</summary>
     public IEnumerable<string?> PublicText => [Area, Title, Problem, Fix, Result, Skills, LinkUrl, ImageAlt, BeforeImageAlt];

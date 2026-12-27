@@ -44,7 +44,7 @@ There are three paths through the system:
 | --- | --- |
 | Projects | List of projects with status, counts and last update. Drag a project by its handle (or use the Up and Down arrow keys on the handle) to change its order, then press Save order. Publish, unpublish and delete are immediate actions, not part of any Save. |
 | Project editor, Details tab | Title, slug, short description, summary, card picture, **Buttons** (live site and changelog container addresses), GitHub repository, details panel (role, tools, timeframe), skills and published switch. |
-| Highlights tab | Import a DevAssist draft, tick the highlights to keep (up to 5, the first is the lead), edit them in place, drag them into order, check, replace or remove their Before and After pictures, tick timeline milestones (up to 8) and suggested project details, then publish. **Save draft** keeps unfinished work without publishing. Highlights can also be written by hand. |
+| Highlights tab | Import a DevAssist draft, tick the highlights to keep (up to 5, the first is the lead), edit them in place, drag them into order, check, replace or remove their Before and After pictures (or use ones DevAssist was not happy with), tick timeline milestones (up to 8) and suggested project details, then publish. **Save draft** keeps unfinished work without publishing. Highlights can also be written by hand. |
 | Slideshows and slides | The slideshows of a project (normally one *Process* and one *Improvement*) and their slides, each with a stage label, title, caption and picture. Drag a slideshow or slide by its handle (or use the Up and Down arrow keys on the handle) to change its order. |
 | Side-panel notes | The one-line *Feedback* and *What improved* notes shown beside the slideshows. Switch between the two panels, drag a note by its handle (or use the Up and Down arrow keys on the handle) to set its order within its panel. |
 | Skills | The skill pills and card tags. Drag a skill by its handle (or use the Up and Down arrow keys on the handle) to set the order of the pills and tags. One Save for every row, with a Delete checkbox. A skill still used by a project cannot be deleted. |
@@ -103,7 +103,8 @@ DevAssist uploads a JSON file to the private `highlight-drafts` container, in th
         "before": { "version": "1.7.4", "card": "1-before.webp", "full": "1-before-full.webp", "alt": "..." },
         "after": { "card": "1-after.webp", "full": "1-after-full.webp", "alt": "..." },
         "sampleData": false,
-        "note": null
+        "note": null,
+        "unused": null
       }
     }
   ],
@@ -127,10 +128,11 @@ A highlight has an After picture, with or without a Before picture. Each has a c
 
 - The picture files (WebP, up to 3 MB) go in a folder named after the draft: `2026-12-26T03-40-00Z.json` has `2026-12-26T03-40-00Z/1-after.webp`. Upload them before the JSON file. Names may only use lower-case letters, numbers and hyphens.
 - `before` is null when there was nothing to compare with. `sampleData` adds a "Sample data" note on the website. `note` says why there is no picture, and is only shown in the admin.
+- `unused` (from DevAssist v1.5.1) holds pictures that were made but are not good enough to use by default, such as a screenshot with placeholder text in it: `{ "before": ..., "after": ..., "sampleData": false, "reason": "..." }`, with `before` and `after` as above. The card shows them in a **Not used** box. **Use these pictures** swaps them with the card's own pictures, and pressing it again swaps them back. Only the pictures in the Before and After places are ever published. The rest stay private and are deleted with the draft.
 - A picture that is named but was not uploaded is left out, with a note on the card. The rest of the draft still imports.
 - The pictures stay private while you review them: the Highlights tab shows them through the signed-in admin. **Publish** copies the ticked ones to the public container. If one cannot be copied, nothing is published, and trying again only copies the rest.
 
-**Retaken pictures.** A file whose name starts with `pictures-` and whose `mode` is `pictures` replaces the pictures of highlights that already exist. Each entry only needs `key` and `pictures`. The `key` is the one from the draft, or from `highlights` in the project's snapshot once it is published. It can be imported while a draft is open. Without one, a draft is started from the approved highlights. An entry with only a `note` keeps the current pictures.
+**Retaken pictures.** A file whose name starts with `pictures-` and whose `mode` is `pictures` replaces the pictures of highlights that already exist. Each entry only needs `key` and `pictures`. The `key` is the one from the draft, or from `highlights` in the project's snapshot once it is published. It can be imported while a draft is open. Without one, a draft is started from the approved highlights. An entry without an `after` picture keeps the current pictures and shows its `unused` ones beside them, or its `note` when there are none.
 
 **Your own.** Pictures can also be chosen from the project's existing ones or uploaded. The browser shrinks them to 1600 pixels at most and converts them to WebP, which also removes hidden details such as GPS location.
 

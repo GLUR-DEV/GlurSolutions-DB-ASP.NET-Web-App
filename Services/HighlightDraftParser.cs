@@ -18,7 +18,8 @@ public static partial class HighlightDraftParser
         List<DraftHighlight?>? Highlights, List<DraftMilestone?>? Milestones, DraftSuggestions? Suggestions);
     private record DraftHighlight(string? Area, string? Version, string? Title, string? Problem, string? Fix, string? Result,
         List<string?>? Skills, bool HasRelease, string? Commit, string? Why, string? Key, DraftPictures? Pictures);
-    private record DraftPictures(DraftPicture? Before, DraftPicture? After, bool SampleData, string? Note);
+    private record DraftPictures(DraftPicture? Before, DraftPicture? After, bool SampleData, string? Note, UnusedPictures? Unused);
+    private record UnusedPictures(DraftPicture? Before, DraftPicture? After, bool SampleData, string? Reason);
     private record DraftPicture(string? Version, string? Card, string? Full, string? Alt);
     private record DraftMilestone(string? Date, string? Version, string? Text);
     private record DraftSuggestions(string? ShortDescription, string? Summary, string? Tools, string? Timeframe, List<string?>? Skills);
@@ -64,24 +65,35 @@ public static partial class HighlightDraftParser
     private static void ReadPictures(string blobName, string name, DraftPictures? pictures, HighlightRow row, IReadOnlySet<string> versions, List<string> problems)
     {
         if (pictures is null) return;
-        row.PictureNote = Trim(pictures.Note);
-        if (row.PictureNote is { Length: > MaxText }) problems.Add($"{name} has a picture note that is far too long.");
-        if (pictures.After is { } after)
+        Fill(row, pictures.Before, pictures.After, pictures.SampleData, pictures.Note);
+        if (pictures.Unused is { } unused)
         {
-            row.ImagePath = Address(after.Card);
-            row.ImageFullPath = after.Full is null ? null : Address(after.Full);
-            row.ImageAlt = Alt(after.Alt);
-            row.SampleData = pictures.SampleData;
+            row.Unused = new PictureSet();
+            Fill(row.Unused, unused.Before, unused.After, unused.SampleData, unused.Reason);
+            if (unused.Before is null && unused.After is null) row.Unused = null;
         }
-        if (pictures.Before is { } before)
+
+        void Fill(PictureSet set, DraftPicture? before, DraftPicture? after, bool sampleData, string? note)
         {
-            if (pictures.After is null) problems.Add($"{name} has a Before picture but no After picture.");
-            row.BeforeImagePath = Address(before.Card);
-            row.BeforeImageFullPath = before.Full is null ? null : Address(before.Full);
-            row.BeforeImageAlt = Alt(before.Alt);
-            row.BeforeVersion = HighlightRules.CleanVersion(before.Version);
-            if (row.BeforeVersion is { } version && (!HighlightRules.VersionOk(version) || !versions.Contains(version)))
-                problems.Add($"{name} has a Before picture of a version that is not in this project's changelogs.");
+            set.PictureNote = Trim(note);
+            if (set.PictureNote is { Length: > MaxText }) problems.Add($"{name} has a picture note that is far too long.");
+            if (after is not null)
+            {
+                set.ImagePath = Address(after.Card);
+                set.ImageFullPath = after.Full is null ? null : Address(after.Full);
+                set.ImageAlt = Alt(after.Alt);
+                set.SampleData = sampleData;
+            }
+            if (before is not null)
+            {
+                if (after is null) problems.Add($"{name} has a Before picture but no After picture.");
+                set.BeforeImagePath = Address(before.Card);
+                set.BeforeImageFullPath = before.Full is null ? null : Address(before.Full);
+                set.BeforeImageAlt = Alt(before.Alt);
+                set.BeforeVersion = HighlightRules.CleanVersion(before.Version);
+                if (set.BeforeVersion is { } version && (!HighlightRules.VersionOk(version) || !versions.Contains(version)))
+                    problems.Add($"{name} has a Before picture of a version that is not in this project's changelogs.");
+            }
         }
 
         string? Address(string? picture)

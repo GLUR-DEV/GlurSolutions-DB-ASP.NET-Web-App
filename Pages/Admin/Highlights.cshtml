@@ -39,7 +39,17 @@
   .full-link { font-size:13px; margin-left:auto; }
   .shot textarea { min-height:0; }
   .shot:not(.has-pic) :is(.thumb-box, .shot-detail, [data-clear-pic]), .shot:not(.is-draft) .shot-name .pill, .shot.is-draft .shot-address,
-  .hl:not(:has(.has-pic)) .sample { display:none; }
+  .hl:not(:has(> .shots .has-pic)) .sample { display:none; }
+  .unused { margin:18px 0 0; padding:14px 16px 16px; border:1px dashed var(--border); border-radius:var(--radius); }
+  .unused-name { margin:0 0 8px; font:600 13px var(--mono); color:var(--muted); }
+  .unused .why { margin:0 0 12px; }
+  .unused-pics { display:grid; grid-template-columns:repeat(2, minmax(0, 260px)); gap:16px; }
+  .unused-pics .has-pic { margin:0 0 14px; }
+  .unused-pics .full-link { margin:0; }
+  .unused:not(:has(.has-pic)) { padding:0; border:0; }
+  .unused:not(:has(.has-pic)) :is(.unused-name, .why),   /* only the button to switch back is left */
+  /* Nothing left to swap; an empty half of a pair; and a reason that the box already gives */
+  .hl:not(:has(.has-pic)) .unused, .unused-pics .shot:not(.has-pic), .hl:not(:has(> .shots .has-pic)):has(.unused .has-pic) .pic-note { display:none; }
   .ms { padding:12px 16px; }
   .ms-grid { display:grid; grid-template-columns:auto 160px 100px minmax(0,1fr) auto; gap:12px; align-items:end; }
   .ms .keep { min-height:43px; }
@@ -63,6 +73,7 @@
   .dialog-foot .grow { flex:1; }
   @@media (max-width:720px) {
     .shots { grid-template-columns:1fr; }
+    .unused-pics { gap:12px; }
     .ms-grid { grid-template-columns:1fr 1fr; }
     .ms-grid .keep, .ms-text { grid-column:1 / -1; }
     .ms-grid .keep { justify-self:start; }
@@ -89,7 +100,7 @@
     </form>
     @if (Model.Waiting is { Count: > 0 })
     {
-      <p class="sub files-note">DevAssist has sent new pictures. Importing them replaces the ones on the matching cards. Save the draft first if you have unsaved changes.</p>
+      <p class="sub files-note">DevAssist has sent new pictures. Importing them replaces the ones on the matching cards, or puts them beside those when DevAssist was not happy with them. Save the draft first if you have unsaved changes.</p>
       <partial name="_DraftFiles" />
     }
   </div>
@@ -134,7 +145,7 @@ else
   <div class="section">
     <h2>Highlights</h2>
     <p class="muted">Tick up to @HighlightRules.MaxHighlights and drag them into order. The first ticked one is the lead. Unticked ones are dropped when you publish.
-      Pictures become public then too, so look for private details in them. With only an After picture, it is shown on its own.</p>
+      Pictures become public then too, so look for private details in them. With only an After picture, it is shown on its own. Pictures marked "Not used" stay private and are deleted when you publish, unless you choose to use them.</p>
   </div>
   <div id="highlights" data-sortable>
     @for (var i = 0; i < Model.Highlights.Count; i++) { <partial name="_HighlightCard" model="(i, Model.Highlights[i])" /> }
@@ -246,9 +257,44 @@ else
         shot.classList.toggle('has-pic', !!e.target.value.trim());
         shot.classList.remove('is-draft');
         shot.querySelector('.full-input').value = '';
-        shot.querySelector('.full-link')?.remove();
+        shot.querySelector('.full-link').hidden = true;
       }
     });
+
+    // "Use these pictures": swaps the pictures of a card with the ones that are not used. Pressing it again swaps them back.
+    const sourceOf = path => path.startsWith('draft:') ? location.pathname + '?handler=DraftPicture&picture=' + encodeURIComponent(path)
+      : /^https:\/\//i.test(path) ? path : '';
+    const showPicture = pic => {
+      const path = pic.querySelector('.img-input').value;
+      const [source, full] = [sourceOf(path), sourceOf(pic.querySelector('.full-input').value)];
+      const img = pic.querySelector('.thumb');
+      const link = pic.querySelector('.full-link');
+      pic.classList.toggle('has-pic', !!path);
+      pic.classList.toggle('is-draft', path.startsWith('draft:'));
+      img.hidden = !source;
+      if (source) img.src = source; else img.removeAttribute('src');
+      if (pic.closest('[data-unused]')) img.alt = pic.querySelector('.alt-input').value;
+      link.hidden = !full;
+      if (full) link.href = full; else link.removeAttribute('href');
+    };
+    const swapPictures = card => {
+      const sides = ['before', 'after'].flatMap(s => ['.img-input', '.full-input', '.alt-input'].map(f => '.shot--' + s + ' ' + f));
+      for (const field of ['.note-input', '.version-input', ...sides]) {
+        const [used, unused] = card.querySelectorAll(field);
+        [used.value, unused.value] = [unused.value, used.value];
+      }
+      const [used, unused] = card.querySelectorAll('.sample-input');
+      [used.checked, unused.checked] = [unused.checked, used.checked];
+      card.querySelectorAll('[data-pic]').forEach(showPicture);
+      const notes = card.querySelectorAll('.note-input');
+      card.querySelectorAll('.note-text').forEach((text, i) => {
+        text.textContent = notes[i].value;
+        text.parentElement.hidden = !notes[i].value;
+      });
+      const box = card.querySelector('[data-unused]');
+      box.querySelector('[data-swap]').textContent = box.querySelector('.has-pic') ? 'Use these pictures' : 'Switch back to no pictures';
+      card.querySelectorAll('.shots .alt-input').forEach(text => text.dispatchEvent(new Event('input', { bubbles: true })));   // counts, "Unsaved changes"
+    };
 
     // ---------- Pictures ----------
     const picker = document.getElementById('picker');
@@ -268,6 +314,7 @@ else
 
     list.addEventListener('click', e => {
       const target = e.target.closest('[data-pic]');
+      if (e.target.closest('[data-swap]')) swapPictures(e.target.closest('[data-row]'));
       if (e.target.closest('[data-pick]')) { shot = target; state.textContent = ''; picker.showModal(); }
       if (e.target.closest('[data-clear-pic]')) { setPicture(target, '', ''); target.querySelector('[data-pick]').focus(); }
     });

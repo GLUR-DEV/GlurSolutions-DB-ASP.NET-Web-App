@@ -5,11 +5,13 @@
     var (i, r) = Model;
     var (problems, warnings) = HighlightsModel.Review(r);
     var id = $"h{i}";
-    var pictures = new (string Name, string Field, string? Path, string? Full, string? Alt)[]
-    {
-        ("Before", "BeforeImage", r.BeforeImagePath, r.BeforeImageFullPath, r.BeforeImageAlt),
-        ("After", "Image", r.ImagePath, r.ImageFullPath, r.ImageAlt),
-    };
+    (string Name, string Field, string? Path, string? Full, string? Alt)[] Sides(PictureSet set) =>
+    [
+        ("Before", "BeforeImage", set.BeforeImagePath, set.BeforeImageFullPath, set.BeforeImageAlt),
+        ("After", "Image", set.ImagePath, set.ImageFullPath, set.ImageAlt),
+    ];
+    string PicClasses(string name, string? path) => $"shot shot--{name.ToLowerInvariant()}"
+        + (string.IsNullOrWhiteSpace(path) ? "" : " has-pic") + (HighlightStorage.IsDraftPicture(path) ? " is-draft" : "");
     // Where the browser can load a picture from: its public address, or this page for one that is still private
     string? Source(string? path) => HighlightStorage.IsDraftPicture(path)
         ? Url.Page("Highlights", "DraftPicture", new { projectId = ViewContext.RouteData.Values["projectId"], picture = path })
@@ -20,7 +22,7 @@
   <input type="hidden" name="Highlights[@i].IsCurrent" value="@(r.IsCurrent ? "true" : "false")" />
   <input type="hidden" name="Highlights[@i].Key" value="@r.Key" />
   <input type="hidden" name="Highlights[@i].Why" value="@r.Why" />
-  <input type="hidden" name="Highlights[@i].PictureNote" value="@r.PictureNote" />
+  <input type="hidden" class="note-input" name="Highlights[@i].PictureNote" value="@r.PictureNote" />
   <div class="row-head">
     <button type="button" class="grip" data-grip aria-label="Move this highlight (drag, or use the Up and Down arrow keys)"></button>
     <label class="keep"><input type="checkbox" class="keep-box" name="Highlights[@i].Keep" value="true" @(r.Keep ? "checked" : "") /> Keep</label>
@@ -45,13 +47,13 @@
         <div class="field"><label for="@(id)-skills">Skill tags (separated by commas)</label><input id="@(id)-skills" type="text" name="Highlights[@i].Skills" value="@r.Skills" maxlength="200" /></div>
         <div class="field"><label for="@(id)-link">Release link</label><input id="@(id)-link" type="text" name="Highlights[@i].LinkUrl" value="@r.LinkUrl" maxlength="500" placeholder="https://github.com/..." /></div>
       </div>
-  @if (!string.IsNullOrWhiteSpace(r.PictureNote)) { <p class="why"><strong>Screenshots:</strong> @r.PictureNote</p> }
+  <p class="why pic-note" hidden="@string.IsNullOrWhiteSpace(r.PictureNote)"><strong>Pictures:</strong> <span class="note-text">@r.PictureNote</span></p>
   <div class="shots">
-    @foreach (var p in pictures)
+    @foreach (var p in Sides(r))
     {
       var key = $"{id}-{p.Name.ToLowerInvariant()}";
       var source = Source(p.Path);
-      <div class="shot shot--@p.Name.ToLowerInvariant() @(string.IsNullOrWhiteSpace(p.Path) ? "" : "has-pic") @(HighlightStorage.IsDraftPicture(p.Path) ? "is-draft" : "")" data-pic>
+      <div class="@PicClasses(p.Name, p.Path)" data-pic>
         <p class="shot-name">@p.Name <span class="pill">Not public yet</span></p>
         <div class="thumb-box">
           <span>This picture could not be shown</span>
@@ -60,17 +62,47 @@
         <div class="pic-actions">
           <button type="button" class="btn btn--sm" data-pick>Choose @p.Name picture</button>
           <button type="button" class="btn btn--ghost btn--sm" data-clear-pic>Remove</button>
-          @if (Source(p.Full) is { } full) { <a class="full-link" href="@full" target="_blank" rel="noopener noreferrer">Open the whole screen</a> }
+          <a class="full-link" href="@Source(p.Full)" hidden="@(Source(p.Full) is null)" target="_blank" rel="noopener noreferrer">Open the whole screen</a>
         </div>
         <input type="hidden" class="full-input" name="Highlights[@i].@(p.Field)FullPath" value="@p.Full" />
         <div class="field shot-address"><label for="@key-path">Picture address</label><input id="@key-path" type="text" class="img-input" name="Highlights[@i].@(p.Field)Path" value="@p.Path" maxlength="260" placeholder="https://..." /></div>
         <div class="field shot-detail"><label for="@key-alt">Description (for screen readers)</label><textarea id="@key-alt" class="alt-input" name="Highlights[@i].@(p.Field)Alt" rows="2" maxlength="200">@p.Alt</textarea><span class="count"></span></div>
         @if (p.Name == "Before")
         {
-          <div class="field shot-detail"><label for="@key-version">Version shown</label><input id="@key-version" type="text" name="Highlights[@i].BeforeVersion" value="@r.BeforeVersion" maxlength="20" placeholder="1.7.2" /></div>
+          <div class="field shot-detail"><label for="@key-version">Version shown</label><input id="@key-version" type="text" class="version-input" name="Highlights[@i].BeforeVersion" value="@r.BeforeVersion" maxlength="20" placeholder="1.7.2" /></div>
         }
       </div>
     }
   </div>
-  <label class="use sample"><input type="checkbox" name="Highlights[@i].SampleData" value="true" @(r.SampleData ? "checked" : "") /> The pictures contain made-up data (shows a "Sample data" note)</label>
+  <label class="use sample"><input type="checkbox" class="sample-input" name="Highlights[@i].SampleData" value="true" @(r.SampleData ? "checked" : "") /> The pictures contain made-up data (shows a "Sample data" note)</label>
+  @if (r.Unused is { } unused)
+  {
+    // The same fields as above, so the page's script can swap the two. It must stay after them in the card.
+    var field = $"Highlights[{i}].Unused";
+    <div class="unused" data-unused>
+      <p class="unused-name">Not used</p>
+      <p class="why" hidden="@string.IsNullOrWhiteSpace(unused.PictureNote)"><strong>Why:</strong> <span class="note-text">@unused.PictureNote</span></p>
+      <div class="unused-pics">
+        @foreach (var p in Sides(unused))
+        {
+          var source = Source(p.Path);
+          <div class="@PicClasses(p.Name, p.Path)" data-pic>
+            <p class="shot-name">@p.Name</p>
+            <div class="thumb-box">
+              <span>This picture could not be shown</span>
+              <img class="thumb" src="@source" alt="@p.Alt" referrerpolicy="no-referrer" loading="lazy" @(source is null ? "hidden" : null) />
+            </div>
+            <a class="full-link" href="@Source(p.Full)" hidden="@(Source(p.Full) is null)" target="_blank" rel="noopener noreferrer">Open the whole screen</a>
+            <input type="hidden" class="img-input" name="@(field).@(p.Field)Path" value="@p.Path" />
+            <input type="hidden" class="full-input" name="@(field).@(p.Field)FullPath" value="@p.Full" />
+            <input type="hidden" class="alt-input" name="@(field).@(p.Field)Alt" value="@p.Alt" />
+          </div>
+        }
+      </div>
+      <input type="hidden" class="note-input" name="@(field).PictureNote" value="@unused.PictureNote" />
+      <input type="hidden" class="version-input" name="@(field).BeforeVersion" value="@unused.BeforeVersion" />
+      <input type="checkbox" class="sample-input" name="@(field).SampleData" value="true" @(unused.SampleData ? "checked" : "") hidden />
+      <button type="button" class="btn btn--sm" data-swap>@(unused.HasPicture ? "Use these pictures" : "Switch back to no pictures")</button>
+    </div>
+  }
 </div>
