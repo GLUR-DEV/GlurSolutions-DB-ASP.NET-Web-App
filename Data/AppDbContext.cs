@@ -37,6 +37,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.Tools).HasMaxLength(200);
             e.Property(x => x.Timeframe).HasMaxLength(80);
             e.Property(x => x.Repository).HasMaxLength(140);
+            e.Property(x => x.ShowLegacySlideshow).HasDefaultValue(true);   // projects that already exist keep their slideshow
             e.HasIndex(x => new { x.IsPublished, x.SortOrder });   // the landing page query
         });
 

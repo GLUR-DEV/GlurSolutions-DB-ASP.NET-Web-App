@@ -19,12 +19,28 @@ public class SlideshowsModel(AppDbContext db) : AdminPageModel
 
     [BindProperty] public List<SlideshowRow> Rows { get; set; } = [];
 
+    /// <summary>The "Show legacy slideshow" checkbox. Null when the form did not send it, because it was greyed out.</summary>
+    [BindProperty] public bool? ShowLegacySlideshow { get; set; }
+
+    /// <summary>The setting as saved in the database; the row labels follow this one, not an unsaved tick.</summary>
+    public bool SavedShowLegacySlideshow { get; private set; }
+
+    /// <summary>The setting only applies while the project has published highlights.</summary>
+    public bool HasHighlights { get; private set; }
+
+    /// <summary>Whether the website leaves out slideshows of this kind. Highlights always replace the Improvement one.</summary>
+    public bool IsHidden(SlideshowKind kind) =>
+        HasHighlights && (kind == SlideshowKind.Improvement || !SavedShowLegacySlideshow);
+
     public int ProjectId { get; private set; }
     public string ProjectTitle { get; private set; } = "";
     public string ProjectSlug { get; private set; } = "";
 
     /// <summary>How many slides each slideshow has (slideshow id to count).</summary>
     public Dictionary<int, int> SlideCounts { get; private set; } = new();
+
+    /// <summary>The saved kind of each slideshow (slideshow id to kind), for the "Hidden on website" labels.</summary>
+    public Dictionary<int, SlideshowKind> SavedKinds { get; private set; } = new();
 
     public async Task<IActionResult> OnGetAsync(int projectId)
     {
@@ -38,6 +54,7 @@ public class SlideshowsModel(AppDbContext db) : AdminPageModel
 
         Rows = items.Select(s => new SlideshowRow { Id = s.Id, Kind = s.Kind, Heading = s.Heading }).ToList();
         SlideCounts = items.ToDictionary(s => s.Id, s => s.Count);
+        SavedKinds = items.ToDictionary(s => s.Id, s => s.Kind);
         return Page();
     }
 
@@ -47,6 +64,7 @@ public class SlideshowsModel(AppDbContext db) : AdminPageModel
 
         var existing = await db.Slideshows.Where(s => s.ProjectId == projectId).ToListAsync();
         var byId = existing.ToDictionary(s => s.Id);
+        SavedKinds = existing.ToDictionary(s => s.Id, s => s.Kind);
         SlideCounts = await db.Slideshows.AsNoTracking()
             .Where(s => s.ProjectId == projectId)
             .Select(s => new { s.Id, Count = s.Slides.Count })
@@ -98,7 +116,16 @@ public class SlideshowsModel(AppDbContext db) : AdminPageModel
             db.Slideshows.Add(new Slideshow { ProjectId = projectId, Kind = kind, Heading = heading, SortOrder = sort });
         db.Slideshows.RemoveRange(toRemove);
 
-        if (updated + toAdd.Count + toRemove.Count == 0)
+        // Ignored when the checkbox was greyed out, or the highlights were removed while this page was open
+        var toggled = HasHighlights && ShowLegacySlideshow is { } wanted && wanted != SavedShowLegacySlideshow;
+        if (toggled)
+        {
+            var project = await db.Projects.FirstAsync(p => p.Id == projectId);
+            project.ShowLegacySlideshow = ShowLegacySlideshow == true;
+        }
+
+        var rowChanges = updated + toAdd.Count + toRemove.Count;
+        if (rowChanges == 0 && !toggled)
         {
             Flash("No changes to save.");
             return RedirectToPage(new { projectId });
@@ -106,7 +133,10 @@ public class SlideshowsModel(AppDbContext db) : AdminPageModel
 
         await db.SaveChangesAsync();
         await RefreshSnapshotAsync();
-        Flash(Summarise("slideshows", updated, toAdd.Count, toRemove.Count));
+        var messages = new List<string>();
+        if (rowChanges > 0) messages.Add(Summarise("slideshows", updated, toAdd.Count, toRemove.Count));
+        if (toggled) messages.Add($"The legacy slideshow is now {(ShowLegacySlideshow == true ? "shown on" : "hidden from")} the website.");
+        Flash(string.Join(" ", messages));
         return RedirectToPage(new { projectId });
     }
 
@@ -117,6 +147,8 @@ public class SlideshowsModel(AppDbContext db) : AdminPageModel
         ProjectId = project.Id;
         ProjectTitle = project.Title;
         ProjectSlug = project.Slug;
+        SavedShowLegacySlideshow = project.ShowLegacySlideshow;
+        HasHighlights = await db.ProjectHighlights.AnyAsync(h => h.ProjectId == projectId);
         return true;
     }
 }

@@ -35,6 +35,10 @@ public class Project
     /// <summary>The project's GitHub repository as "owner/name". DevAssist's highlight drafts are matched to the project by it.</summary>
     public string? Repository { get; set; }
 
+    /// <summary>Whether the "Process" slideshow stays on the page below the highlights and timeline. Only applies while the
+    /// project has published highlights; without them the slideshow is always shown.</summary>
+    public bool ShowLegacySlideshow { get; set; } = true;
+
     /// <summary>Lower numbers appear first.</summary>
     public int SortOrder { get; set; }
 

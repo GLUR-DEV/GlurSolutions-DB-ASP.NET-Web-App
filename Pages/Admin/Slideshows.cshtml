@@ -15,7 +15,7 @@
   <h1>Slideshows</h1>
 </div>
 <partial name="_ProjectTabs" />
-<p class="lede">A project page shows one <strong>Process</strong> slideshow (wireframe to final product) and one <strong>Improvement</strong> slideshow (changes over time). If a project has several of the same kind, the website shows the first one that has slides. <strong>Drag a slideshow by its handle</strong> (or focus the handle and use the Up and Down arrow keys) to set the order. Edit the rows, then press <strong>Save slideshows</strong> once. Slides are edited on their own page, so save here first.</p>
+<p class="lede">A project page shows one <strong>Process</strong> slideshow (wireframe to final product) and one <strong>Improvement</strong> slideshow (changes over time). If a project has several of the same kind, the website shows the first one that has slides. Published highlights replace the Improvement slideshow. <strong>Drag a slideshow by its handle</strong> (or focus the handle and use the Up and Down arrow keys) to set the order. Edit the rows, then press <strong>Save slideshows</strong> once. Slides are edited on their own page, so save here first.</p>
 
 @if (Model.Errors.Count > 0)
 {
@@ -26,6 +26,28 @@
 }
 
 <form method="post" id="editor" data-confirm="Delete the slideshows marked for deletion, with all their slides? This cannot be undone.">
+  <div class="card">
+    <h2>Website display</h2>
+    @if (Model.HasHighlights)
+    {
+      <label class="switch">
+        <input type="checkbox" name="ShowLegacySlideshow" value="true" aria-describedby="legacy-help" checked="@(Model.ShowLegacySlideshow ?? Model.SavedShowLegacySlideshow)" />
+        Show legacy slideshow
+      </label>
+      @* Sent after the checkbox, so an unticked box arrives as "false" and a greyed-out one as nothing at all *@
+      <input type="hidden" name="ShowLegacySlideshow" value="false" />
+      <div class="muted" id="legacy-help">The Process slideshow, shown below the highlights and timeline. Untick it if it is out of date. Nothing is deleted.</div>
+    }
+    else
+    {
+      <label class="switch is-off">
+        <input type="checkbox" aria-describedby="legacy-help" checked disabled />
+        Show legacy slideshow
+      </label>
+      <div class="muted" id="legacy-help">Available once this project has published highlights. Until then the slideshow is always shown. <a asp-page="Highlights" asp-route-projectId="@Model.ProjectId">Go to Highlights</a></div>
+    }
+  </div>
+
   <div id="rows" data-sortable>
   @for (var i = 0; i < all.Count; i++)
   {
@@ -37,6 +59,10 @@
         <button type="button" class="grip" data-grip aria-label="Move this slideshow (drag, or use the Up and Down arrow keys)"></button>
         <span class="row-no">@(i + 1)</span>
         <span class="row-title" data-empty="New slideshow">@(string.IsNullOrWhiteSpace(r.Heading) ? "New slideshow" : r.Heading)</span>
+        @if (r.Id != 0 && Model.IsHidden(Model.SavedKinds.GetValueOrDefault(r.Id, r.Kind)))
+        {
+          <span class="pill">Hidden on website</span>
+        }
         <span class="grow"></span>
         @if (r.Id != 0)
         {

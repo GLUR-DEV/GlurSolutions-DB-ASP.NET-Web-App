@@ -1,5 +1,6 @@
 ﻿using GlurSolutions.Web.Api;
 using GlurSolutions.Web.Data;
+using GlurSolutions.Web.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace GlurSolutions.Web.Services;
@@ -36,6 +37,8 @@ public class SiteDataBuilder(AppDbContext db)
                     .Select(pt => new TechnologyDto(pt.Technology.Key, pt.Technology.Label))
                     .ToList(),
                 p.Slideshows
+                    // The "Show legacy slideshow" setting only counts while the project has published highlights
+                    .Where(s => s.Kind != SlideshowKind.Process || p.ShowLegacySlideshow || !p.Highlights.Any())
                     .OrderBy(s => s.SortOrder)
                     .Select(s => new SlideshowDto(
                         s.Kind.ToString(), s.Heading,

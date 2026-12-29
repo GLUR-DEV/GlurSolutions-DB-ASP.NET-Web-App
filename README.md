@@ -108,6 +108,8 @@ On the **Projects** list:
 
 The website shows the first slideshow of each kind that has slides. To remove a row, tick **Delete** and save.
 
+Once a project has published highlights, they replace its `Improvement` slideshow on the website. The `Process` slideshow stays below them until you untick **Show legacy slideshow** and press **Save slideshows**. Nothing is deleted, and slideshows the website leaves out are labelled **Hidden on website**. If you remove the highlights, both slideshows return, and the setting is remembered for the next time you publish some.
+
 ### Add side-panel notes
 
 On the **Side-panel notes** tab, switch between **Feedback** and **Improved**. Each note has a heading and a line of text. Press **Save notes** to save both panels.
