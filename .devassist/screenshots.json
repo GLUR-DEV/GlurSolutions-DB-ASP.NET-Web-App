@@ -1,0 +1,20 @@
+{
+  "type": "app",
+  "build": [["dotnet", "build", "GlurSolutions.Web.csproj", "-c", "Release", "-v", "q", "--nologo"]],
+  "startIn": ".",
+  "start": ["node", "{setup}/start-admin.mjs", "{port}", "{data}"],
+  "ready": "/healthz",
+  "pages": [
+    { "path": "/Admin", "about": "Projects: the list with order, status and actions. Already signed in" },
+    { "path": "/Admin/Project/1", "about": "Details tab of one project" },
+    { "path": "/Admin/Highlights/1", "about": "Highlights tab: a draft being reviewed, with highlight cards and a timeline. Only in versions that have it" },
+    { "path": "/Admin/Slideshows/1", "about": "Slideshows tab of one project" },
+    { "path": "/Admin/Slides/1", "about": "The slides of one slideshow" },
+    { "path": "/Admin/Notes/1", "about": "Side-panel notes of one project" },
+    { "path": "/Admin/Technologies", "about": "Skills used as tags and filters" },
+    { "path": "/Admin/Login", "about": "The sign-in page" }
+  ],
+  "allowHosts": ["glurstudiosstorage.blob.core.windows.net"],
+  "placeholder": "\\[[A-Z][^\\]]{3,}\\]",
+  "sampleData": true
+}

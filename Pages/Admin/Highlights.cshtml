@@ -282,11 +282,16 @@ else
       setOpen(card, !card.classList.contains('is-open'));
     });
 
-    // Which pictures a card has, in its top row
+    // Which pictures a card has, in its top row, and whether they are screenshots or diagrams. DevAssist starts the
+    // description of every diagram with "Diagram:", so any other picture counts as a screenshot.
     const showPicType = card => {
       const has = side => !!card.querySelector('.shots .shot--' + side + '.has-pic');
       const type = has('before') ? (has('after') ? 'Before and After' : 'Before only') : has('after') ? 'After only' : 'No pictures';
-      card.querySelector('.pic-type .pill').textContent = type + (card.querySelector('.unused .has-pic') ? ' + not used' : '');
+      const pics = [...card.querySelectorAll('.shots .has-pic .alt-input')];
+      const diagrams = pics.filter(alt => /^\s*diagram:/i.test(alt.value)).length;
+      const kind = !pics.length ? '' : diagrams && diagrams < pics.length ? 'screenshot and diagram'
+        : (diagrams ? 'diagram' : 'screenshot') + (pics.length > 1 ? 's' : '');
+      card.querySelector('.pic-type .pill').textContent = type + (kind && ': ' + kind) + (card.querySelector('.unused .has-pic') ? ' + not used' : '');
     };
 
     // The Publish button's number, the Lead label on the first ticked card, and what the top rows show
