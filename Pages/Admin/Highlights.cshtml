@@ -26,7 +26,18 @@
   .keep { display:inline-flex; align-items:center; gap:8px; margin:0; padding:5px 10px; border:1px solid var(--border); border-radius:8px; color:var(--text); cursor:pointer; }
   .keep:has(input:checked) { border-color:var(--green); background:rgba(127,184,150,.12); }
   .row-card:has(.keep-box:not(:checked)) { background:transparent; border-style:dashed; }
-  .hl .row-title { overflow-wrap:anywhere; }
+  /* A highlight is collapsed to its top row until it is opened, and while it is being dragged */
+  .hl .row-head { cursor:pointer; }
+  .hl .grip { cursor:grab; }
+  .hl .row-title { flex:1 1 0; min-width:200px; padding:0; border:0; border-radius:4px; background:none; color:inherit; text-align:left; overflow-wrap:anywhere; }
+  .hl:is(:not(.is-open), .is-dragging) .row-head { margin-bottom:0; }
+  .hl:is(:not(.is-open), .is-dragging) :is(.hl-body, .lead-pill, .approved-pill, [data-remove-row]) { display:none; }
+  .marker { border-color:#7a3b2f; background:rgba(232,128,108,.10); color:var(--danger); }
+  .hl:has(.keep-box:not(:checked)) .marker { display:none; }
+  .chevron { flex:none; width:9px; height:9px; margin:0 5px; border:solid var(--muted); border-width:0 2px 2px 0; transform:translateY(-2px) rotate(45deg); transition:transform .15s; }
+  .hl.is-open:not(.is-dragging) .chevron { transform:translateY(2px) rotate(225deg); }
+  .row-head:hover .chevron { border-color:var(--green); }
+  .section-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 4px; }
   .why, .warn { font-size:13px; margin:0 0 12px; color:var(--muted); overflow-wrap:anywhere; }
   .why strong { color:var(--text); }
   .warn { color:var(--danger); }
@@ -73,6 +84,10 @@
   .dialog-foot .grow { flex:1; }
   @@media (max-width:720px) {
     .shots { grid-template-columns:1fr; }
+    /* Handle, Keep, picture type and arrow on the first line, then the title, then the labels */
+    .hl .pic-type { flex:1 1 0; min-width:0; text-align:right; }
+    .hl .row-title { order:1; flex-basis:100%; }
+    .hl .row-head > :is(.pill, [data-remove-row]) { order:2; }
     .unused-pics { gap:12px; }
     .ms-grid { grid-template-columns:1fr 1fr; }
     .ms-grid .keep, .ms-text { grid-column:1 / -1; }
@@ -143,7 +158,10 @@ else
 
 <form method="post" id="editor" asp-page-handler="Publish" asp-route-projectId="@projectId">
   <div class="section">
-    <h2>Highlights</h2>
+    <div class="section-head">
+      <h2>Highlights</h2>
+      <button type="button" class="btn btn--ghost btn--sm" id="toggle-all" hidden>Expand all</button>
+    </div>
     <p class="muted">Tick up to @HighlightRules.MaxHighlights and drag them into order. The first ticked one is the lead. Unticked ones are dropped when you publish.
       Pictures become public then too, so look for private details in them. With only an After picture, it is shown on its own. Pictures marked "Not used" stay private and are deleted when you publish, unless you choose to use them.</p>
   </div>
@@ -235,8 +253,46 @@ else
     const list = document.getElementById('highlights');
     const publish = document.getElementById('save-main');
 
-    // The Publish button's number, and the Lead label on the first ticked card
+    const toggleAll = document.getElementById('toggle-all');
+
+    // ---------- Opening and closing cards ----------
+    const allOpen = () => !list.querySelector('.hl:not(.is-open)');
+    const showToggleAll = () => {
+      toggleAll.hidden = !list.querySelector('.hl');
+      toggleAll.textContent = allOpen() ? 'Collapse all' : 'Expand all';
+    };
+    const setOpen = (card, open) => {
+      card.classList.toggle('is-open', open);
+      card.querySelector('[data-toggle]').setAttribute('aria-expanded', open);
+      showToggleAll();
+    };
+    toggleAll.addEventListener('click', () => {
+      const open = !allOpen();
+      list.querySelectorAll('.hl').forEach(card => setOpen(card, open));
+    });
+    // The whole top row opens a card, apart from its own controls. A drag that ends over the row is a click on it too,
+    // so where the press began counts as well (a click from the keyboard has no press: its detail is 0).
+    const ownControl = el => el.closest('.grip, .keep, [data-remove-row]');
+    let pressed = null;
+    list.addEventListener('pointerdown', e => { pressed = e.target; });
+    list.addEventListener('click', e => {
+      const head = e.target.closest('.row-head');
+      if (!head || ownControl(e.target) || (e.detail > 0 && pressed && ownControl(pressed))) return;
+      const card = head.closest('.hl');
+      setOpen(card, !card.classList.contains('is-open'));
+    });
+
+    // Which pictures a card has, in its top row
+    const showPicType = card => {
+      const has = side => !!card.querySelector('.shots .shot--' + side + '.has-pic');
+      const type = has('before') ? (has('after') ? 'Before and After' : 'Before only') : has('after') ? 'After only' : 'No pictures';
+      card.querySelector('.pic-type .pill').textContent = type + (card.querySelector('.unused .has-pic') ? ' + not used' : '');
+    };
+
+    // The Publish button's number, the Lead label on the first ticked card, and what the top rows show
     const refresh = () => {
+      list.querySelectorAll('.hl').forEach(showPicType);
+      showToggleAll();
       const ticked = list.querySelectorAll('.keep-box:checked');
       publish.textContent = 'Publish ' + ticked.length;
       publish.disabled = ticked.length === 0 || ticked.length > @HighlightRules.MaxHighlights;
@@ -259,6 +315,7 @@ else
         shot.querySelector('.full-input').value = '';
         shot.querySelector('.full-link').hidden = true;
       }
+      if (row && row.matches('.hl')) showPicType(row);
     });
 
     // "Use these pictures": swaps the pictures of a card with the ones that are not used. Pressing it again swaps them back.
