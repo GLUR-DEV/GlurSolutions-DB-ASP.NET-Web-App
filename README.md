@@ -50,13 +50,20 @@ These steps set up a local copy.
    dotnet user-secrets set "Admin:PasswordHash" "<the hash>"
    ```
 
-4. To publish snapshots and read drafts, add a storage connection string. Without it, edits are still saved, with a warning that the website copy was not updated.
+4. To read drafts, add a storage connection string.
 
    ```bash
    dotnet user-secrets set "Storage:ConnectionString" "<connection string>"
    ```
 
-   **Warning:** saving in a local copy rewrites the `snapshots` container this points to. It also removes project files that do not match a published project in your local database.
+   In Development, saving never updates the website, even with the live connection string. To try website updates locally, use a container of your own, for example `snapshots-dev`, and create it in Azure first:
+
+   ```bash
+   dotnet user-secrets set "Snapshot:Container" "snapshots-dev"
+   dotnet user-secrets set "Snapshot:Enabled" "true"
+   ```
+
+   **Warning:** this only covers website updates. Importing, publishing or discarding highlight drafts still uses the drafts and pictures in the storage account you connect.
 
 5. Start the app.
 
@@ -64,7 +71,7 @@ These steps set up a local copy.
    dotnet run
    ```
 
-   In Development, it creates or updates the database on start-up.
+   In Development, it creates or updates the database on start-up. It refuses to start if the database is not on this computer, so that it cannot change the live one by accident.
 
 6. Open `https://localhost:7080/Admin` and sign in.
 
@@ -219,7 +226,9 @@ Saving projects, order, publish state, slideshows, slides, notes or skills, and 
 - `projects.json`
 - `project-<slug>.json` for each published project
 
-Project files that are no longer needed are deleted. Highlight drafts are never included.
+Project files that are no longer needed are deleted. If no project is published, only files of projects in the database are deleted, in case the app is connected to the wrong database. Highlight drafts are never included.
+
+If an update fails, the edit is still saved and every admin page shows a banner until the website is up to date. Press **Update website now**, or save again, to retry.
 
 To refresh manually, set `Snapshot:Key` and send it in a request:
 
@@ -236,11 +245,14 @@ Locally, set secrets with `dotnet user-secrets`. In Azure, use app settings and 
 | Setting | What it does | Default |
 | --- | --- | --- |
 | `ConnectionStrings:DefaultConnection` | Database connection. The app will not start without it. | Empty; LocalDB database `GlurSolutions` in Development |
+| `Database:AllowRemote` | Lets a Development copy use a database on another computer. Start-up then updates that database's structure, and edits go straight into it. | `false` |
 | `Admin:Username` | Admin account name. | None |
 | `Admin:PasswordHash` | Output of `dotnet run -- hash-password`. | None |
 | `Admin:OriginSecret` | Value the proxy must send in `X-Origin-Secret`. Required outside Development. | None |
 | `Storage:ConnectionString` | Storage account for snapshots and drafts. | None |
 | `Storage:PicturesContainerSas` | Public picture container address with a create-only SAS. | None (uploads off) |
+| `Snapshot:Enabled` | Whether saving updates the website. | `false` in Development, otherwise `true` |
+| `Snapshot:Container` | Blob container for the website's JSON files. | `snapshots` |
 | `Snapshot:Key` | Key for `POST /internal/snapshot`. | None (requests refused) |
 | `Seed:Enabled` | In Development, adds six placeholder projects to a database with no projects. | `false` |
 | `Logging:LogLevel` | Log detail, set in `appsettings.json`. | `Information`; `Warning` for `Microsoft.AspNetCore` |
@@ -255,16 +267,24 @@ Run and build:
 ```bash
 dotnet run
 dotnet build --configuration Release
-dotnet publish -c Release -o <folder>
+dotnet publish GlurSolutions.Web.csproj -c Release -o <folder>
 ```
 
-The repository has no test project.
-
-Database migrations are in `Data/Migrations` and use the `dotnet ef` tool. Outside Development they do not run on start-up, so apply them yourself against the target database:
+Run the tests:
 
 ```bash
-dotnet ef database update
+dotnet test Tests/GlurSolutions.Web.Tests
 ```
+
+They need SQL Server LocalDB. They create a temporary database and use a stand-in for Azure Storage, so they never touch your own data or settings.
+
+Database migrations are in `Data/Migrations` and use the `dotnet ef` tool. Outside Development they do not run on start-up, so apply them yourself **before** deploying, by running a script against the target database:
+
+```bash
+dotnet ef migrations script <last applied migration> --idempotent -o <file>.sql
+```
+
+Plain `dotnet ef database update` updates your local database.
 
 ### Deployment
 
@@ -294,6 +314,7 @@ It creates a database named `GlurScreenshots_<port>`, removes older screenshot d
 - `Security/`: sign-in, password hashing, lockout and request gate.
 - `Services/`: snapshots, draft parsing, storage and content checks.
 - `wwwroot/`: stylesheets and scripts.
+- `Tests/`: automated tests.
 - `Reference/`: static HTML of the website's landing and project pages.
 - `Properties/launchSettings.json`: local launch profile.
 - `.github/workflows/`: build and deployment workflow.

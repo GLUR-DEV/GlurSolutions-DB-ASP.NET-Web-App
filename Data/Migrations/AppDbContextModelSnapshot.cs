@@ -302,6 +302,25 @@ namespace GlurSolutions.Web.Data.Migrations
                     b.ToTable("ProjectTechnologies");
                 });
 
+            modelBuilder.Entity("GlurSolutions.Web.Data.Entities.SiteState", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("PendingSinceUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("SiteStates");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1
+                        });
+                });
+
             modelBuilder.Entity("GlurSolutions.Web.Data.Entities.Slide", b =>
                 {
                     b.Property<int>("Id")

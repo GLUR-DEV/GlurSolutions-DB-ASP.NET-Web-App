@@ -42,6 +42,7 @@ if (string.IsNullOrWhiteSpace(connectionString))
 //  - ConnectTimeout of at least 60 s: the first call after a pause waits for the database to wake up.
 // EnableRetryOnFailure also matters for Azure SQL: the first connection after a pause can fail once while it wakes.
 var connectionStringBuilder = new SqlConnectionStringBuilder(connectionString) { Pooling = false };
+DevelopmentDatabase.Check(builder.Environment, builder.Configuration, connectionStringBuilder);
 if (connectionStringBuilder.ConnectTimeout < 60) connectionStringBuilder.ConnectTimeout = 60;
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(connectionStringBuilder.ConnectionString, sql => sql.EnableRetryOnFailure()));
@@ -98,8 +99,9 @@ app.MapPost("/internal/snapshot", async (HttpRequest req, SnapshotService svc, I
         !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(supplied), Encoding.UTF8.GetBytes(expected)))
         return Results.Unauthorized();
 
-    await svc.RefreshAsync();
-    return Results.Ok(new { refreshed = DateTimeOffset.UtcNow });
+    return await svc.RefreshAsync() == SnapshotOutcome.Off
+        ? Results.Conflict(new { error = "Website updates are off in this copy (Snapshot:Enabled)." })
+        : Results.Ok(new { refreshed = DateTimeOffset.UtcNow });
 }).AllowAnonymous();
 
 app.Run();

@@ -1,6 +1,8 @@
+@inject GlurSolutions.Web.Services.SnapshotService Snapshots
 @{
     var current = ViewContext.RouteData.Values["page"]?.ToString() ?? "";
     var onSkills = current.Equals("/Admin/Technologies", StringComparison.OrdinalIgnoreCase);
+    var outOfDate = await Snapshots.IsOutOfDateAsync();
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -20,7 +22,7 @@
       <a href="https://glursolutions.com" target="_blank" rel="noopener noreferrer">View live site &#8599;</a>
     </nav>
     <span class="spacer"></span>
-    <span class="env">Edits reach the website in about 2 minutes</span>
+    <span class="env">@(Snapshots.IsEnabled ? "Edits reach the website in about 2 minutes" : "Website updates are off in this copy")</span>
     @if (User.Identity?.IsAuthenticated == true)
     {
       <form method="post" asp-page="/Admin/Logout" class="inline"><button type="submit" class="btn btn--ghost btn--sm">Sign out</button></form>
@@ -28,13 +30,23 @@
   </header>
 
   <main class="page">
-    @if (TempData["Message"] is string flashMessage)
+    @foreach (var flashMessage in TempData["Message"] as string[] ?? [])
     {
       <div class="flash ok" role="status">@flashMessage</div>
     }
-    @if (TempData["Error"] is string flashError)
+    @foreach (var flashError in TempData["Error"] as string[] ?? [])
     {
       <div class="flash err" role="alert">@flashError</div>
+    }
+    @if (outOfDate)
+    {
+      <div class="flash err outdated" role="status">
+        <span>The website does not show your latest saved changes yet.</span>
+        <form method="post" asp-page="/Admin/UpdateWebsite" class="inline">
+          <input type="hidden" name="returnUrl" value="@Context.Request.Path" />
+          <button type="submit" class="btn btn--sm">Update website now</button>
+        </form>
+      </div>
     }
     @RenderBody()
   </main>

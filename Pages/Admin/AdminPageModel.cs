@@ -11,11 +11,14 @@ public abstract class AdminPageModel : PageModel
     /// and the page shows the list above the form with everything the admin typed still in place.</summary>
     public List<string> Errors { get; } = [];
 
-    /// <summary>A green "saved" message, shown once after a redirect.</summary>
-    protected void Flash(string message) => TempData["Message"] = message;
+    /// <summary>A green "saved" message, shown once after a redirect. Several are shown below each other.</summary>
+    protected void Flash(string message) => AddMessage("Message", message);
 
-    /// <summary>A red error message, shown once after a redirect.</summary>
-    protected void Fail(string message) => TempData["Error"] = message;
+    /// <summary>A red error message, shown once after a redirect. Several are shown below each other.</summary>
+    protected void Fail(string message) => AddMessage("Error", message);
+
+    private void AddMessage(string key, string message) =>
+        TempData[key] = (TempData.Peek(key) as string[] ?? []).Append(message).ToArray();
 
     /// <summary>"2 updated, 1 added, 1 deleted" for the message after a one-button save.</summary>
     protected static string Summarise(string what, int updated, int added, int deleted)
@@ -27,13 +30,26 @@ public abstract class AdminPageModel : PageModel
         return $"Saved {what}: {string.Join(", ", parts)}.";
     }
 
+    private SnapshotService Snapshots => HttpContext.RequestServices.GetRequiredService<SnapshotService>();
+
     /// <summary>Rewrites the saved copy of the public site (Azure Storage) so it matches the database.
-    /// Call right after SaveChangesAsync. A failure never loses the edit; it just shows a warning.</summary>
-    protected async Task RefreshSnapshotAsync()
+    /// Call right after SaveChangesAsync. A failure never loses the edit; it shows a warning, and the layout keeps offering
+    /// to update the website until that has worked. True when the website was updated.</summary>
+    protected async Task<bool> RefreshSnapshotAsync(string failed = "Saved, but the website could not be updated.")
     {
-        var ok = await HttpContext.RequestServices.GetRequiredService<SnapshotService>().TryRefreshAsync();
-        if (!ok)
-            Fail("Saved, but the cached copy of the site could not be updated. It will catch up on the next save.");
+        var outcome = await Snapshots.TryRefreshAsync();
+        if (outcome == SnapshotOutcome.Failed) Fail(failed);
+        if (outcome == SnapshotOutcome.UpdatedWithLeftovers)
+            Fail("No projects are published, so the website's files of projects that are not in this database were left in place, in case this is the wrong database. If they should go, delete them from the snapshots container in Azure.");
+        return outcome is SnapshotOutcome.Updated or SnapshotOutcome.UpdatedWithLeftovers;
+    }
+
+    /// <summary>For a save without changes. Still updates the website if an earlier attempt failed.</summary>
+    protected async Task NothingToSaveAsync(string message = "No changes to save.")
+    {
+        if (await Snapshots.IsOutOfDateAsync() && await RefreshSnapshotAsync("The website could not be updated."))
+            message += " The website was out of date and has been updated.";
+        Flash(message);
     }
 }
 

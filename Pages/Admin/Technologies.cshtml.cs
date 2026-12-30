@@ -108,7 +108,7 @@ public class TechnologiesModel(AppDbContext db) : AdminPageModel
 
         if (updated + toAdd.Count + toRemove.Count == 0)
         {
-            Flash("No changes to save.");
+            await NothingToSaveAsync();
             return RedirectToPage();
         }
 

@@ -14,6 +14,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<ProjectHighlight> ProjectHighlights => Set<ProjectHighlight>();
     public DbSet<ProjectMilestone> ProjectMilestones => Set<ProjectMilestone>();
     public DbSet<HighlightDraft> HighlightDrafts => Set<HighlightDraft>();
+    public DbSet<SiteState> SiteStates => Set<SiteState>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -118,6 +119,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasOne(x => x.Project).WithOne(p => p.HighlightDraft)
                 .HasForeignKey<HighlightDraft>(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
         });
+
+        modelBuilder.Entity<SiteState>(e =>
+        {
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.HasData(new SiteState { Id = SiteState.OnlyId });
+        });
     }
 
     // Keeps Project.UpdatedUtc current whenever a project is added or changed
@@ -128,6 +135,20 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         {
             entry.Entity.UpdatedUtc = DateTime.UtcNow;
         }
+        MarkWebsiteOutOfDate();
         return base.SaveChangesAsync(cancellationToken);
+    }
+
+    // Saved together with the change itself, so it is remembered even if the app stops before the website is updated.
+    // Highlight drafts never reach the website, so they do not count.
+    private void MarkWebsiteOutOfDate()
+    {
+        if (!ChangeTracker.Entries().Any(e => e.Entity is not (HighlightDraft or SiteState)
+                && e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)) return;
+
+        // The row always exists (its migration adds it), so there is no need to read it first
+        var state = ChangeTracker.Entries<SiteState>().FirstOrDefault() ?? Attach(new SiteState { Id = SiteState.OnlyId });
+        state.Entity.PendingSinceUtc = DateTime.UtcNow;
+        state.Property(s => s.PendingSinceUtc).IsModified = true;
     }
 }

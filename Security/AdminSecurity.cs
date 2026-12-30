@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.Options;
 
@@ -161,6 +162,13 @@ public static class AdminSecurity
         }
         return ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
     }
+
+    /// <summary>Only ever go back to a page inside /Admin on this site (no open redirect).</summary>
+    public static string SafeReturn(IUrlHelper url, string? returnUrl) =>
+        !string.IsNullOrEmpty(returnUrl) && url.IsLocalUrl(returnUrl) &&
+        returnUrl.StartsWith("/Admin", StringComparison.OrdinalIgnoreCase)
+            ? returnUrl
+            : "/Admin";
 
     /// <summary>Changes whenever the password hash changes, so changing the password signs everyone out.</summary>
     public static string StampFor(string passwordHash) =>

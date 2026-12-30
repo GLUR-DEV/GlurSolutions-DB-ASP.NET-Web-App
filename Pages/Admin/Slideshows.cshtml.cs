@@ -127,7 +127,7 @@ public class SlideshowsModel(AppDbContext db) : AdminPageModel
         var rowChanges = updated + toAdd.Count + toRemove.Count;
         if (rowChanges == 0 && !toggled)
         {
-            Flash("No changes to save.");
+            await NothingToSaveAsync();
             return RedirectToPage(new { projectId });
         }
 

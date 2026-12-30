@@ -77,12 +77,7 @@ public class LoginModel(IOptionsMonitor<AdminOptions> optionsMonitor, LoginThrot
         return LocalRedirect(SafeReturn(returnUrl));
     }
 
-    // Only ever go back to a page inside /Admin on this site (no open redirect).
-    private string SafeReturn(string? returnUrl) =>
-        !string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl) &&
-        returnUrl.StartsWith("/Admin", StringComparison.OrdinalIgnoreCase)
-            ? returnUrl
-            : "/Admin";
+    private string SafeReturn(string? returnUrl) => AdminSecurity.SafeReturn(Url, returnUrl);
 
     private static bool SameText(string a, string b) =>
         CryptographicOperations.FixedTimeEquals(

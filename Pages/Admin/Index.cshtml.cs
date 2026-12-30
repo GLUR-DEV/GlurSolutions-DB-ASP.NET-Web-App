@@ -50,7 +50,7 @@ public class AdminIndexModel(AppDbContext db) : AdminPageModel
 
         if (changed == 0)
         {
-            Flash("The order was already saved.");
+            await NothingToSaveAsync("The order was already saved.");
             return RedirectToPage();
         }
 
