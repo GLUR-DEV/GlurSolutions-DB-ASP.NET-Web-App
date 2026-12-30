@@ -93,6 +93,10 @@ public class TechnologiesModel(AppDbContext db) : AdminPageModel
 
         if (Errors.Count > 0) return Page();   // nothing saved; the form keeps what was typed
 
+        // Skills that take over a key another skill on this page has now, e.g. two keys that were swapped
+        var keysNow = toChange.ToDictionary(c => c.Skill.Key, c => c.Skill.Id);
+        var takingOver = toChange.Where(c => keysNow.TryGetValue(c.Key, out var owner) && owner != c.Skill.Id).Select(c => c.Skill).ToList();
+
         var updated = 0;
         foreach (var (skill, newKey, newLabel, newSort) in toChange)
         {
@@ -112,9 +116,32 @@ public class TechnologiesModel(AppDbContext db) : AdminPageModel
             return RedirectToPage();
         }
 
-        await db.SaveChangesAsync();
+        await SaveAsync(takingOver);
         await RefreshSnapshotAsync();
         Flash(Summarise("skills", updated, toAdd.Count, toRemove.Count));
         return RedirectToPage();
+    }
+
+    // Keys must be unique after every single update, so skills cannot trade keys directly. They first get a temporary key
+    // ("~5" can never be a real one), in the same transaction: either everything is saved or nothing is.
+    private async Task SaveAsync(List<Technology> takingOver)
+    {
+        if (takingOver.Count == 0)
+        {
+            await db.SaveChangesAsync();
+            return;
+        }
+
+        var ids = takingOver.Select(t => t.Id).ToList();
+        foreach (var skill in takingOver) db.Entry(skill).Property(t => t.Key).OriginalValue = $"~{skill.Id}";
+
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await db.Technologies.Where(t => ids.Contains(t.Id)).ExecuteUpdateAsync(set => set.SetProperty(t => t.Key, t => "~" + t.Id));
+            await db.SaveChangesAsync(acceptAllChangesOnSuccess: false);    // still pending if this has to be tried again
+            await transaction.CommitAsync();
+        });
+        db.ChangeTracker.AcceptAllChanges();
     }
 }

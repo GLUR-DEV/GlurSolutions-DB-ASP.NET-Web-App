@@ -128,7 +128,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     }
 
     // Keeps Project.UpdatedUtc current whenever a project is added or changed
-    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         foreach (var entry in ChangeTracker.Entries<Project>()
                      .Where(e => e.State is EntityState.Added or EntityState.Modified))
@@ -136,7 +136,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entry.Entity.UpdatedUtc = DateTime.UtcNow;
         }
         MarkWebsiteOutOfDate();
-        return base.SaveChangesAsync(cancellationToken);
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
 
     // Saved together with the change itself, so it is remembered even if the app stops before the website is updated.

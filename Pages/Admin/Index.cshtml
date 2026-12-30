@@ -47,7 +47,8 @@ else
         <td>
           <div class="actions">
             <a class="btn btn--sm" asp-page="Project" asp-route-id="@p.Id">Edit</a>
-            <form method="post" asp-page-handler="TogglePublish" asp-route-id="@p.Id">
+            <form method="post" asp-page-handler="SetPublished" asp-route-id="@p.Id">
+              <input type="hidden" name="published" value="@(p.IsPublished ? "false" : "true")" />
               <button type="submit" class="btn btn--sm btn--ghost">@(p.IsPublished ? "Unpublish" : "Publish")</button>
             </form>
             <form method="post" asp-page-handler="Delete" asp-route-id="@p.Id"

@@ -52,7 +52,7 @@
           <span class="row-title" data-empty="New note">@(string.IsNullOrWhiteSpace(r.Heading) ? "New note" : r.Heading)</span>
           <span class="grow"></span>
           <button type="button" class="btn btn--ghost btn--sm" data-remove-row hidden>Remove</button>
-          <label class="del"><input type="checkbox" class="del-box" name="Rows[@i].Delete" value="true" /> Delete</label>
+          <label class="del"><input type="checkbox" class="del-box" name="Rows[@i].Delete" value="true" @(r.Delete ? "checked" : "") /> Delete</label>
         </div>
         <div class="field"><label>Heading</label><input type="text" name="Rows[@i].Heading" value="@r.Heading" maxlength="80" placeholder="Navigation" /></div>
         <div class="field">

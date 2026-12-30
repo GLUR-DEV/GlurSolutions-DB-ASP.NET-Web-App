@@ -107,10 +107,19 @@ public sealed class AdminBrowser(HttpClient client)
     /// <summary>Opens a page, submits a form from it, and returns the text of the page that follows.</summary>
     public async Task<string> SubmitAsync(string page, string action, params (string Name, string Value)[] fields)
     {
-        var token = Regex.Match(await GetAsync(page), "name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
-        var form = fields.Append(("__RequestVerificationToken", token)).Select(f => KeyValuePair.Create(f.Item1, f.Item2));
+        return await PostAsync(await GetAsync(page), action, fields);
+    }
+
+    /// <summary>Submits a form from a page that was opened earlier, like a tab that stayed open.</summary>
+    public async Task<string> PostAsync(string openPage, string action, params (string Name, string Value)[] fields)
+    {
+        var form = fields.Append(("__RequestVerificationToken", Hidden(openPage, "__RequestVerificationToken")))
+            .Append(("Stamp", Hidden(openPage, "Stamp"))).Select(f => KeyValuePair.Create(f.Item1, f.Item2));
         return await ReadAsync(client.PostAsync(action, new FormUrlEncodedContent(form)));
     }
+
+    private static string Hidden(string page, string name) =>
+        Regex.Match(page, $"name=\"{name}\"[^>]*value=\"([^\"]*)\"").Groups[1].Value;
 
     private static async Task<string> ReadAsync(Task<HttpResponseMessage> request)
     {

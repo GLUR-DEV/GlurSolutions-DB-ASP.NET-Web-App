@@ -37,7 +37,7 @@
         }
         <span class="grow"></span>
         <button type="button" class="btn btn--ghost btn--sm" data-remove-row hidden>Remove</button>
-        <label class="del"><input type="checkbox" class="del-box" name="Rows[@i].Delete" value="true" /> Delete</label>
+        <label class="del"><input type="checkbox" class="del-box" name="Rows[@i].Delete" value="true" @(r.Delete ? "checked" : "") /> Delete</label>
       </div>
       <div class="grid">
         <div class="field"><label>Label</label><input type="text" name="Rows[@i].Label" value="@r.Label" maxlength="60" placeholder="Python" /></div>

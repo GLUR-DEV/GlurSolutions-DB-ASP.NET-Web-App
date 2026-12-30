@@ -111,6 +111,7 @@
       else { <text>Approved highlights are marked. Unticking one takes it off the website when you publish.</text> }
     </p>
     <form method="post" asp-page-handler="Discard" asp-route-projectId="@projectId" class="inline" onsubmit="return confirm('Discard this draft and everything typed into it? The approved highlights stay as they are.')">
+      <input type="hidden" name="Stamp" value="@Model.Stamp" />
       <button type="submit" class="btn btn--danger btn--sm">Discard draft</button>
     </form>
     @if (Model.Waiting is { Count: > 0 })
@@ -146,8 +147,13 @@ else
 @if (Model.Errors.Count > 0)
 {
   <div class="errors" role="alert">
-    <strong>@(Model.AskAboutWarnings ? "Not published yet. Please check this text:" : "Nothing was published.")</strong>
+    <strong>@(Model.AskAboutWarnings ? "Not published yet. Please check this text:" : Model.IsStale ? "Nothing was saved." : "Nothing was published.")</strong>
     <ul>@foreach (var problem in Model.Errors) { <li>@problem</li> }</ul>
+    @if (Model.IsStale)
+    {
+      <p></p>
+      <p><a asp-page="Highlights" asp-route-projectId="@projectId" target="_blank" rel="noopener">Open the current version in a new tab</a>, copy over what you still need, and save it there.</p>
+    }
     @if (Model.AskAboutWarnings)
     {
       <p></p>
@@ -157,6 +163,7 @@ else
 }
 
 <form method="post" id="editor" asp-page-handler="Publish" asp-route-projectId="@projectId">
+  <input type="hidden" name="Stamp" value="@Model.Stamp" />
   <div class="section">
     <div class="section-head">
       <h2>Highlights</h2>

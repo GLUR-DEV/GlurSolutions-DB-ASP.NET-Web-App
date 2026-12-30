@@ -20,6 +20,12 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
     /// <summary>The admin has read the sensitive-information warnings and wants to publish anyway.</summary>
     [BindProperty] public bool WarningsChecked { get; set; }
 
+    /// <summary>What the page was opened with (see CurrentStamp). Sent back with the form, so that an old tab cannot replace
+    /// or delete something newer.</summary>
+    [BindProperty] public string? Stamp { get; set; }
+    /// <summary>Nothing was saved, because the highlights were changed in another tab.</summary>
+    public bool IsStale { get; private set; }
+
     public Project Project { get; private set; } = null!;
     public HighlightDraft? Draft => Project.HighlightDraft;
     public ReviewContent? DraftContent { get; private set; }
@@ -38,6 +44,7 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
     public async Task<IActionResult> OnGetAsync(int projectId)
     {
         if (!await LoadAsync(projectId)) return NotFound();
+        Stamp = CurrentStamp;
 
         if (DraftContent is { } draft)
         {
@@ -177,6 +184,7 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
     public async Task<IActionResult> OnPostSaveDraftAsync(int projectId)
     {
         if (!await LoadAsync(projectId)) return NotFound();
+        if (Stamp != CurrentStamp) return await StaleAsync();
         SaveDraftRow(Posted(), Draft?.BlobName);
         await db.SaveChangesAsync();
         Flash("Draft saved. Nothing on the website has changed.");
@@ -187,6 +195,7 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
     {
         if (!await LoadAsync(projectId)) return NotFound();
         if (Draft is not { } draft) return RedirectToPage(new { projectId });
+        if (Stamp != CurrentStamp) return Back("Nothing was discarded, because this draft was changed in another tab. This is the current version.");
         db.HighlightDrafts.Remove(draft);
         await db.SaveChangesAsync();
         Flash("Draft discarded. The approved highlights are unchanged.");
@@ -210,6 +219,7 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
     public async Task<IActionResult> OnPostPublishAsync(int projectId)
     {
         if (!await LoadAsync(projectId)) return NotFound();
+        if (Stamp != CurrentStamp) return await StaleAsync();
         var posted = Posted();
 
         var highlights = posted.Highlights.Where(h => h.Keep).ToList();
@@ -344,6 +354,20 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
         row.IsBlank ? ([], []) : (HighlightRules.Check(row), SensitiveText.Find(row.PublicText));
 
     // ---------- Helpers ----------
+
+    // Changes whenever the draft is saved, imported or removed, and whenever highlights are published (which gives them new ids)
+    private string CurrentStamp =>
+        $"{Draft?.SavedUtc.Ticks ?? 0}-{Project.Highlights.Select(h => h.Id).DefaultIfEmpty().Max()}-{Project.Milestones.Select(m => m.Id).DefaultIfEmpty().Max()}";
+
+    // Shows the form as it was typed. It keeps its old stamp, so it cannot be saved over the newer version by trying again.
+    private async Task<IActionResult> StaleAsync()
+    {
+        IsStale = true;
+        Errors.Add("The highlights of this project were changed in another tab after this page was opened. What you typed is still below.");
+        var posted = Posted();
+        (Highlights, Milestones, Suggestions) = (posted.Highlights, posted.Milestones, posted.Suggestions);
+        return await ShowAsync();
+    }
 
     private async Task<bool> LoadAsync(int projectId)
     {

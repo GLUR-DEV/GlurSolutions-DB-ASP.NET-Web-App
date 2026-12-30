@@ -3,6 +3,8 @@
     var current = ViewContext.RouteData.Values["page"]?.ToString() ?? "";
     var onSkills = current.Equals("/Admin/Technologies", StringComparison.OrdinalIgnoreCase);
     var outOfDate = await Snapshots.IsOutOfDateAsync();
+    // The page came back with errors: what was typed is still in the form, but nothing was saved
+    var notSaved = !ViewData.ModelState.IsValid || ViewData.Model is AdminPageModel { Errors.Count: > 0 };
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -55,7 +57,7 @@
   {
     <div class="savebar" role="region" aria-label="Save changes">
       <div class="savebar-in">
-        <span class="save-state" id="save-state" role="status">No unsaved changes</span>
+        <span class="save-state" id="save-state" role="status" data-unsaved="@(notSaved ? "true" : "false")">No unsaved changes</span>
         @if (ViewData["CancelUrl"] is string cancelUrl)
         {
           <a class="btn btn--ghost" href="@cancelUrl">Cancel</a>
@@ -83,6 +85,31 @@
         dirty = true;
         if (state) { state.textContent = 'Unsaved changes'; state.classList.add('is-dirty'); }
       };
+
+      if (state && state.dataset.unsaved === 'true') markDirty();
+
+      // Every submit button switches off once a form is on its way, so a second click cannot send it again. They come back
+      // if the visitor stays on the page after all, or after two minutes in case the request was stopped.
+      let locked = null;
+      const unlock = () => {
+        if (!locked) return;
+        clearTimeout(locked.timer);
+        locked.buttons.forEach(([button, text]) => { button.disabled = false; button.textContent = text; });
+        locked = null;
+        submitting = false;
+      };
+      document.addEventListener('submit', e => {
+        if (e.defaultPrevented) return;                     // cancelled, for example in a "Delete?" question
+        if (locked) { e.preventDefault(); return; }
+        const buttons = Array.from(document.querySelectorAll('button[type=submit]:not(:disabled)')).map(b => [b, b.textContent]);
+        locked = { buttons, timer: setTimeout(unlock, 120000) };
+        setTimeout(() => {                                  // once the browser has read the form and the pressed button
+          if (!locked) return;
+          buttons.forEach(([button]) => { button.disabled = true; });
+          if (e.submitter) e.submitter.textContent = e.target === form ? 'Saving...' : 'Please wait...';
+        });
+      });
+      window.addEventListener('pageshow', e => { if (e.persisted) unlock(); });   // back to this page with the Back button
 
       // Character counters on long text boxes
       const updateCount = box => {
@@ -132,7 +159,7 @@
           submitting = true;
         });
         window.addEventListener('beforeunload', e => {
-          if (dirty && !submitting) { e.preventDefault(); e.returnValue = ''; }
+          if (dirty && !submitting) { e.preventDefault(); e.returnValue = ''; setTimeout(unlock); }   // runs if they choose to stay
         });
       }
 

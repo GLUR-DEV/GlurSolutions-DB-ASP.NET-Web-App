@@ -60,13 +60,19 @@ public class AdminIndexModel(AppDbContext db) : AdminPageModel
         return RedirectToPage();
     }
 
-    // Publish or hide a project on the live website
-    public async Task<IActionResult> OnPostTogglePublishAsync(int id)
+    // Publish or hide a project on the live website. The button says which, so an old tab can never do the opposite.
+    public async Task<IActionResult> OnPostSetPublishedAsync(int id, bool published)
     {
         var project = await db.Projects.FindAsync(id);
         if (project is null) return NotFound();
 
-        project.IsPublished = !project.IsPublished;
+        if (project.IsPublished == published)
+        {
+            await NothingToSaveAsync($"\"{project.Title}\" was already {(published ? "published" : "a draft (hidden from the website)")}.");
+            return RedirectToPage();
+        }
+
+        project.IsPublished = published;
         await db.SaveChangesAsync();
         await RefreshSnapshotAsync();
         Flash($"\"{project.Title}\" is now {(project.IsPublished ? "published" : "a draft (hidden from the website)")}.");

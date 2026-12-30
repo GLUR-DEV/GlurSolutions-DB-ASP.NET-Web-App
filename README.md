@@ -135,6 +135,8 @@ On the **Highlights** tab, add entries by hand or import a draft.
 
 **Upload from this device** accepts PNG, JPEG and WebP. The browser shrinks the picture to at most 1600 pixels on its longest side and converts it to WebP, which drops hidden details such as GPS data. The upload goes **straight to the public container**, before you publish. Pictures copied during a failed publish also stay public.
 
+If a project's highlights were changed in another tab, saving or publishing from an older tab saves nothing and keeps your text on the page, so you can copy it to the current version.
+
 **Discard draft** deletes the draft and its source files, and leaves approved highlights unchanged. **Remove highlights from the website** takes down all approved highlights and milestones.
 
 ### Import DevAssist drafts

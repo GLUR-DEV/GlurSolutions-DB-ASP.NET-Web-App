@@ -71,7 +71,7 @@
           </a>
         }
         <button type="button" class="btn btn--ghost btn--sm" data-remove-row hidden>Remove</button>
-        <label class="del"><input type="checkbox" class="del-box" name="Rows[@i].Delete" value="true" /> Delete</label>
+        <label class="del"><input type="checkbox" class="del-box" name="Rows[@i].Delete" value="true" @(r.Delete ? "checked" : "") /> Delete</label>
       </div>
       <div class="grid">
         <div class="field">
