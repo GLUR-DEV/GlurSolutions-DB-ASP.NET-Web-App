@@ -127,16 +127,37 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         });
     }
 
-    // Keeps Project.UpdatedUtc current whenever a project is added or changed
-    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
-        foreach (var entry in ChangeTracker.Entries<Project>()
-                     .Where(e => e.State is EntityState.Added or EntityState.Modified))
-        {
-            entry.Entity.UpdatedUtc = DateTime.UtcNow;
-        }
+        await UpdateProjectDatesAsync(cancellationToken);
         MarkWebsiteOutOfDate();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    // Keeps Project.UpdatedUtc current whenever a project, or anything on its page, is added, changed or removed.
+    // Highlight drafts do not count, because they are not on the page yet.
+    private async Task UpdateProjectDatesAsync(CancellationToken ct)
+    {
+        var changed = ChangeTracker.Entries()
+            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted).ToList();
+        var projectIds = changed.Select(e => e.Entity switch
+        {
+            ProjectNote x => x.ProjectId,
+            Slideshow x => x.ProjectId,
+            ProjectHighlight x => x.ProjectId,
+            ProjectMilestone x => x.ProjectId,
+            ProjectTechnology x => x.ProjectId,
+            _ => 0
+        }).Where(id => id > 0).Distinct().ToList();
+        var slideshowIds = changed.Select(e => e.Entity).OfType<Slide>().Select(s => s.SlideshowId).Where(id => id > 0).Distinct().ToList();
+
+        var projects = changed.Select(e => e.Entity).OfType<Project>().ToList();
+        if (projectIds.Count + slideshowIds.Count > 0)
+            projects.AddRange(await Projects
+                .Where(p => projectIds.Contains(p.Id) || p.Slideshows.Any(s => slideshowIds.Contains(s.Id))).ToListAsync(ct));
+
+        foreach (var project in projects)
+            if (Entry(project).State != EntityState.Deleted) project.UpdatedUtc = DateTime.UtcNow;
     }
 
     // Saved together with the change itself, so it is remembered even if the app stops before the website is updated.

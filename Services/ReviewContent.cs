@@ -18,6 +18,9 @@ public class ReviewContent
     public List<HighlightRow> Highlights { get; set; } = [];
     public List<MilestoneRow> Milestones { get; set; } = [];
     public SuggestionSet Suggestions { get; set; } = new();
+
+    /// <summary>The addresses of every picture in it, also the ones that are not ticked or not used.</summary>
+    public IEnumerable<string?> AllPictures() => Highlights.SelectMany(h => h.PicturePaths.Concat(h.Unused?.PicturePaths ?? []));
 }
 
 /// <summary>One or two pictures and everything that describes them: "After" (or the only one), then "Before". Each has a

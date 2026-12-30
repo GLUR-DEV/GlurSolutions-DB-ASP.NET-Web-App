@@ -1,5 +1,8 @@
+using GlurSolutions.Web.Data;
 using GlurSolutions.Web.Services;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace GlurSolutions.Web.Pages.Admin;
@@ -42,6 +45,28 @@ public abstract class AdminPageModel : PageModel
         if (outcome == SnapshotOutcome.UpdatedWithLeftovers)
             Fail("No projects are published, so the website's files of projects that are not in this database were left in place, in case this is the wrong database. If they should go, delete them from the snapshots container in Azure.");
         return outcome is SnapshotOutcome.Updated or SnapshotOutcome.UpdatedWithLeftovers;
+    }
+
+    /// <summary>Lists the pictures that nothing uses any more. They stay public, because the app's key can only create files.
+    /// Call after SaveChangesAsync with the addresses that were there before.</summary>
+    protected async Task MentionUnusedPicturesAsync(AppDbContext db, IEnumerable<string?> before)
+    {
+        const int mostListed = 20;      // the message travels in a cookie
+        var unused = before.OfType<string>().Where(p => p.StartsWith("https://", StringComparison.OrdinalIgnoreCase)).ToHashSet();
+        if (unused.Count == 0) return;
+
+        foreach (var h in await db.ProjectHighlights.AsNoTracking()
+                     .Select(h => new { h.ImagePath, h.ImageFullPath, h.BeforeImagePath, h.BeforeImageFullPath }).ToListAsync())
+            unused.ExceptWith(new[] { h.ImagePath, h.ImageFullPath, h.BeforeImagePath, h.BeforeImageFullPath }.OfType<string>());
+        unused.ExceptWith((await db.Slides.Select(s => s.ImagePath).ToListAsync()).OfType<string>());
+        unused.ExceptWith((await db.Projects.Select(p => p.CoverImagePath).ToListAsync()).OfType<string>());
+        foreach (var json in await db.HighlightDrafts.Select(d => d.ContentJson).ToListAsync())
+            unused.ExceptWith((JsonSerializer.Deserialize<ReviewContent>(json) ?? new()).AllPictures().OfType<string>());
+        if (unused.Count == 0) return;
+
+        var more = unused.Count > mostListed ? $"\n(and {unused.Count - mostListed} more)" : "";
+        Flash("Nothing here uses these pictures any more, but they are still public: anyone with the address can open them. To take them offline, delete the files in Azure.\n"
+            + string.Join("\n", unused.Order().Take(mostListed)) + more);
     }
 
     /// <summary>For a save without changes. Still updates the website if an earlier attempt failed.</summary>

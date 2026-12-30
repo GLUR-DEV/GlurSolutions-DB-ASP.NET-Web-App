@@ -139,6 +139,8 @@ If a project's highlights were changed in another tab, saving or publishing from
 
 **Discard draft** deletes the draft and its source files, and leaves approved highlights unchanged. **Remove highlights from the website** takes down all approved highlights and milestones.
 
+Pictures are never deleted from the public container, because the app's key can only create files. When publishing, discarding, removing highlights or deleting a project leaves pictures that nothing uses, the page lists their addresses so you can delete them in Azure.
+
 ### Import DevAssist drafts
 
 1. On the **Details** tab, set both the GitHub repository and the changelog container address.

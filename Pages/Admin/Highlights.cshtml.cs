@@ -62,11 +62,6 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
             Highlights = ApprovedHighlights();
             Milestones = ApprovedMilestones();
         }
-        if (Project.Repository is { } repository)
-        {
-            Waiting = await storage.ListDraftsAsync(repository);
-            if (DraftContent is { } open) Waiting?.RemoveAll(f => !f.IsPictureUpdate || open.PictureFiles.Contains(f.Name));
-        }
         return await ShowAsync();
     }
 
@@ -204,6 +199,7 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
         db.HighlightDrafts.Remove(draft);
         await db.SaveChangesAsync();
         Flash("Draft discarded. The approved highlights are unchanged.");
+        await MentionUnusedPicturesAsync(db, DraftContent!.AllPictures());
         await DeleteSourceAsync(draft);
         return RedirectToPage(new { projectId });
     }
@@ -212,12 +208,13 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
     public async Task<IActionResult> OnPostRemoveAsync(int projectId)
     {
         if (!await LoadAsync(projectId)) return NotFound();
+        var pictures = ApprovedPictures();
         db.ProjectHighlights.RemoveRange(Project.Highlights);
         db.ProjectMilestones.RemoveRange(Project.Milestones);
-        Project.UpdatedUtc = DateTime.UtcNow;
         await db.SaveChangesAsync();
         await RefreshSnapshotAsync();
         Flash("Removed the highlights and timeline from the website.");
+        await MentionUnusedPicturesAsync(db, pictures);
         return RedirectToPage(new { projectId });
     }
 
@@ -276,6 +273,8 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
             return await ShowAsync();
         }
 
+        // Before anything is replaced: the approved ones, the saved draft's, and what was on the page but not ticked
+        var pictures = ApprovedPictures().Concat(DraftContent?.AllPictures() ?? []).Concat(posted.AllPictures()).ToList();
         db.ProjectHighlights.RemoveRange(Project.Highlights);
         db.ProjectMilestones.RemoveRange(Project.Milestones);
         HighlightRules.EnsureKeys(highlights);
@@ -303,7 +302,6 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
             });
         }
         await ApplyAsync(posted.Suggestions);
-        Project.UpdatedUtc = DateTime.UtcNow;
 
         var draft = Draft;
         if (draft is not null) db.HighlightDrafts.Remove(draft);
@@ -313,6 +311,7 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
         var message = $"Published {highlights.Count} {(highlights.Count == 1 ? "highlight" : "highlights")} and {milestones.Count} {(milestones.Count == 1 ? "milestone" : "milestones")}.";
         if (!Project.IsPublished) message += " The project itself is still a draft, so visitors cannot see it yet.";
         Flash(message);
+        await MentionUnusedPicturesAsync(db, pictures);
         if (draft is not null) await DeleteSourceAsync(draft);
         return RedirectToPage(new { projectId });
     }
@@ -398,6 +397,12 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
     // The extra lists the page needs around the form
     private async Task<IActionResult> ShowAsync()
     {
+        if (Project.Repository is { } repository)
+        {
+            Waiting = await storage.ListDraftsAsync(repository);
+            if (DraftContent is { } open) Waiting?.RemoveAll(f => !f.IsPictureUpdate || open.PictureFiles.Contains(f.Name));
+        }
+
         var skills = await db.Technologies.AsNoTracking().OrderBy(t => t.SortOrder).ToListAsync();
         var has = Project.ProjectTechnologies.Select(pt => pt.TechnologyId).ToHashSet();
         foreach (var name in Suggestions.Skills)
@@ -418,6 +423,8 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
             .DistinctBy(p => p.Url).Select(p => (p.Url!, p.Alt)).ToList();
         return Page();
     }
+
+    private List<string?> ApprovedPictures() => ApprovedHighlights().SelectMany(h => h.PicturePaths).ToList();
 
     private List<HighlightRow> ApprovedHighlights() => Project.Highlights.OrderBy(h => h.SortOrder).Select(h => new HighlightRow
     {

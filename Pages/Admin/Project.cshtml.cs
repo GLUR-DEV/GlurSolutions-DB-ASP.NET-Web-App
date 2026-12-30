@@ -142,9 +142,9 @@ public class ProjectModel(AppDbContext db) : AdminPageModel
 
         await db.SaveChangesAsync();
         await RefreshSnapshotAsync();
-        Flash(id is null
-            ? $"Created \"{project.Title}\" as a draft. Add slideshows and notes from the tabs above, then publish it."
-            : $"Saved \"{project.Title}\".");
+        Flash(id is not null ? $"Saved \"{project.Title}\"."
+            : project.IsPublished ? $"Created and published \"{project.Title}\". Add slideshows and notes from the tabs above."
+            : $"Created \"{project.Title}\" as a draft. Add slideshows and notes from the tabs above, then publish it.");
         return RedirectToPage("Project", new { id = project.Id });
     }
 

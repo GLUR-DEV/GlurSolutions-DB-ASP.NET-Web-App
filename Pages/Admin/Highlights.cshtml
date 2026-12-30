@@ -110,7 +110,7 @@
       else if (content?.Mode == "fresh") { <text><strong>This is a fresh draft:</strong> publishing replaces the @Model.LiveCount approved now.</text> }
       else { <text>Approved highlights are marked. Unticking one takes it off the website when you publish.</text> }
     </p>
-    <form method="post" asp-page-handler="Discard" asp-route-projectId="@projectId" class="inline" onsubmit="return confirm('Discard this draft and everything typed into it? The approved highlights stay as they are.')">
+    <form method="post" asp-page-handler="Discard" asp-route-projectId="@projectId" class="inline" onsubmit="return confirm('Discard this draft and everything typed into it? The approved highlights stay as they are. Pictures you uploaded from this device stay public in Azure, and you will get a list of them.')">
       <input type="hidden" name="Stamp" value="@Model.Stamp" />
       <button type="submit" class="btn btn--danger btn--sm">Discard draft</button>
     </form>
@@ -223,7 +223,7 @@ else
 @if (Model.LiveCount > 0)
 {
   <div class="section">
-    <form method="post" asp-page-handler="Remove" asp-route-projectId="@projectId" class="inline" onsubmit="return confirm('Take all approved highlights and the timeline off this project? This cannot be undone.')">
+    <form method="post" asp-page-handler="Remove" asp-route-projectId="@projectId" class="inline" onsubmit="return confirm('Take all approved highlights and the timeline off this project? This cannot be undone. Their pictures stay public in Azure. You will get a list of their addresses, so that you can delete them there.')">
       <button type="submit" class="btn btn--danger btn--sm">Remove highlights from the website</button>
     </form>
   </div>

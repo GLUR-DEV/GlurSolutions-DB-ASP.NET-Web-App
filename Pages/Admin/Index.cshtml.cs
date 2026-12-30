@@ -1,7 +1,9 @@
 using GlurSolutions.Web.Data;
 using GlurSolutions.Web.Data.Entities;
+using GlurSolutions.Web.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 
 namespace GlurSolutions.Web.Pages.Admin;
 
@@ -85,10 +87,23 @@ public class AdminIndexModel(AppDbContext db) : AdminPageModel
         var project = await db.Projects.FindAsync(id);
         if (project is null) return NotFound();
 
+        var pictures = await PicturesOfAsync(project);
         db.Projects.Remove(project);
         await db.SaveChangesAsync();
         await RefreshSnapshotAsync();
         Flash($"Deleted \"{project.Title}\".");
+        await MentionUnusedPicturesAsync(db, pictures);
         return RedirectToPage();
+    }
+
+    private async Task<List<string?>> PicturesOfAsync(Project project)
+    {
+        List<string?> pictures = [project.CoverImagePath];
+        pictures.AddRange(await db.Slides.Where(s => s.Slideshow.ProjectId == project.Id).Select(s => s.ImagePath).ToListAsync());
+        foreach (var h in await db.ProjectHighlights.AsNoTracking().Where(h => h.ProjectId == project.Id).ToListAsync())
+            pictures.AddRange([h.ImagePath, h.ImageFullPath, h.BeforeImagePath, h.BeforeImageFullPath]);
+        if (await db.HighlightDrafts.Where(d => d.ProjectId == project.Id).Select(d => d.ContentJson).FirstOrDefaultAsync() is { } json)
+            pictures.AddRange((JsonSerializer.Deserialize<ReviewContent>(json) ?? new()).AllPictures());
+        return pictures;
     }
 }
