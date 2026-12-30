@@ -79,8 +79,8 @@ public class ProjectModel(AppDbContext db) : AdminPageModel
         ProjectId = id;
         await LoadTechnologiesAsync();
 
-        if (!AdminValidation.ImagePathOk(Input.CoverImagePath))
-            ModelState.AddModelError("Input.CoverImagePath", AdminValidation.ImagePathMessage);
+        if (AdminValidation.ImagePathProblem(Input.CoverImagePath) is { } pictureProblem)
+            ModelState.AddModelError("Input.CoverImagePath", pictureProblem);
         if (!AdminValidation.LinkOk(Input.LiveSiteUrl))
             ModelState.AddModelError("Input.LiveSiteUrl", AdminValidation.LinkMessage);
         if (!AdminValidation.ChangelogContainerOk(Input.ChangelogUrl))

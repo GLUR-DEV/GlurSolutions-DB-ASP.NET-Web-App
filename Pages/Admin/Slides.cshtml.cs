@@ -154,7 +154,7 @@ public class SlidesModel(AppDbContext db) : AdminPageModel
         if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > 120) return "Enter a title of up to 120 characters.";
         if (string.IsNullOrWhiteSpace(caption) || caption.Trim().Length > 600) return "Enter a caption of up to 600 characters.";
         if (imagePath is { Length: > 260 }) return "The picture address is too long (max 260 characters).";
-        if (!AdminValidation.ImagePathOk(imagePath)) return AdminValidation.ImagePathMessage;
+        if (AdminValidation.ImagePathProblem(imagePath) is { } problem) return problem;
         if (imageAlt is { Length: > 200 }) return "The picture description is too long (max 200 characters).";
         return null;
     }

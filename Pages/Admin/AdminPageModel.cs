@@ -58,17 +58,22 @@ public static class AdminValidation
 {
     // Same rules as the picture check in the website's content.js: a full https:// address, or a plain path on the site.
     private static readonly Regex HttpsUrl = new(@"^https://[^\s""'()<>]+$", RegexOptions.IgnoreCase);
-    private static readonly Regex RelativePath = new(@"^[\w\-./]+$");
+    // Not "//other-site/x.png", which browsers read as an address on another site.
+    private static readonly Regex RelativePath = new(@"^(?!//)[\w\-./]+$");
+    // The signature in an Azure address with an access key ("?sv=...&sig=...")
+    private static readonly Regex AccessKey = new(@"\bsig=", RegexOptions.IgnoreCase);
     // Same rules as changelogContainer() in the website's worker.js: a blob container address with nothing after the container.
     private static readonly Regex BlobContainerUrl =
         new(@"^(?i:https://[a-z0-9]{3,24}\.blob\.core\.windows\.net)/[a-z0-9][a-z0-9-]{1,61}[a-z0-9]/?$");
 
-    /// <summary>Empty is fine (the website shows a placeholder). Otherwise it must be a safe picture address.</summary>
-    public static bool ImagePathOk(string? path)
+    /// <summary>Why a picture address cannot be used, or null when it can. Empty is fine (the website shows a placeholder).</summary>
+    public static string? ImagePathProblem(string? path)
     {
-        if (string.IsNullOrWhiteSpace(path)) return true;
-        if (HttpsUrl.IsMatch(path)) return true;
-        return RelativePath.IsMatch(path) && !path.Contains("..");
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        if (AccessKey.IsMatch(path))
+            return "This address contains an Azure access key (\"sig=...\"), which would become public. Use the address without the \"?\" and everything after it.";
+        if (HttpsUrl.IsMatch(path) || (RelativePath.IsMatch(path) && !path.Contains(".."))) return null;
+        return "Use a full https:// address (for example from Azure Blob Storage), or leave it empty for the placeholder.";
     }
 
     /// <summary>Empty is fine (the button is hidden). Otherwise a full https:// address.</summary>
@@ -101,9 +106,6 @@ public static class AdminValidation
     public static bool RepositoryOk(string? repository) => repository is null || RepositoryName.IsMatch(repository);
 
     public const string RepositoryMessage = "Use the owner and name, like GLUR-DEV/Portfolio-Website, or leave it empty.";
-
-    public const string ImagePathMessage =
-        "Use a full https:// address (for example from Azure Blob Storage), or leave it empty for the placeholder.";
 
     /// <summary>Lower-case words joined by single hyphens, e.g. "my-project-2".</summary>
     public static readonly Regex Slug = new(@"^[a-z0-9]+(-[a-z0-9]+)*$");

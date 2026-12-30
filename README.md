@@ -10,7 +10,7 @@ An ASP.NET Core admin app for managing the portfolio projects shown on [glursolu
 - **Highlights and timeline**: review problem-and-fix highlights and dated milestones, then publish the ones you tick.
 - **DevAssist drafts**: import highlight drafts and retaken screenshots from Azure Blob Storage.
 - **Picture uploads**: upload highlight pictures, which the browser resizes and converts to WebP.
-- **Sensitive text warnings**: publishing highlights pauses if the text seems to contain an email address, phone number, street address, IP address, password or key.
+- **Sensitive text warnings**: publishing highlights pauses if the text seems to contain an email address, phone number, street address, IP address, password or key. Confirming a warning only covers the exact text it was about.
 - **Website snapshots**: saving published content automatically uploads fresh JSON files to Azure Storage.
 - **Protected admin**: a single account with password sign-in, lockout after failed attempts and an origin secret in production.
 
@@ -81,7 +81,7 @@ These steps set up a local copy.
 
 Sign in at `/Admin`. The admin returns 404 if no username and password hash are set. In Development, it only answers requests from the same computer.
 
-- Five failed attempts from one address lock it out for 15 minutes. Fifty failures across all addresses lock everyone out for the same time.
+- Five failed attempts from one address lock it out for 15 minutes. IPv6 addresses on the same network (/64) count as one.
 - A session ends after 30 minutes of inactivity, or 8 hours after sign-in.
 - Changing the password hash signs out existing sessions.
 
@@ -95,7 +95,7 @@ On **Skills**, give each skill a label (what visitors see) and a key (lower-case
 2. Enter a title, a slug and a short description. The slug forms the page address, `projects.html?project=<slug>`, so changing it breaks old links.
 3. Optionally fill in:
    - Summary, role, tools, timeframe and skills. Cards show the first three skills.
-   - Card picture: a full `https://` address or a path on the website. Empty shows a placeholder.
+   - Card picture: a full `https://` address or a path on the website. Empty shows a placeholder. Addresses with an Azure access key (`sig=`) are refused, here and for every other picture.
    - Live site address and changelog container address. Each one adds a button on the project page.
    - GitHub repository (`owner/name` or the full GitHub address), which links DevAssist drafts to the project.
 4. Press **Create project**. It goes to the bottom of the list and stays hidden unless you tick **Published**.

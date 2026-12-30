@@ -35,7 +35,10 @@ public class LoginModel(IOptionsMonitor<AdminOptions> optionsMonitor, LoginThrot
         var options = optionsMonitor.CurrentValue;
         var client = AdminSecurity.ClientIp(HttpContext, options);
 
-        if (throttle.IsLocked(client, out var wait))
+        if (!ModelState.IsValid) return Page();
+
+        // Counted before the password is checked, so sending many attempts at once does not get more of them through
+        if (!throttle.TryAttempt(client, out var wait))
         {
             log.LogWarning("Admin login blocked for {Client}: too many failed attempts.", client);
             ModelState.AddModelError(string.Empty,
@@ -43,8 +46,6 @@ public class LoginModel(IOptionsMonitor<AdminOptions> optionsMonitor, LoginThrot
             Response.StatusCode = StatusCodes.Status429TooManyRequests;
             return Page();
         }
-
-        if (!ModelState.IsValid) return Page();
 
         // Always do the full password work, whether or not the username matched,
         // so the response time does not reveal which one was wrong.
@@ -55,7 +56,6 @@ public class LoginModel(IOptionsMonitor<AdminOptions> optionsMonitor, LoginThrot
 
         if (!(userOk && passwordOk))
         {
-            throttle.RecordFailure(client);
             log.LogWarning("Failed admin login from {Client}.", client);   // never log the username or password typed
             ModelState.AddModelError(string.Empty, "Wrong username or password.");
             Input.Password = "";

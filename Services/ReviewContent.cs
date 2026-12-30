@@ -191,8 +191,8 @@ public static partial class HighlightRules
         foreach (var address in new[] { path, fullPath })
         {
             if (address is { Length: > 260 }) problems.Add($"The {name} picture's address is too long (max 260 characters).");
-            else if (!HighlightStorage.IsDraftPicture(address) && !AdminValidation.ImagePathOk(address))
-                problems.Add($"{name} picture: {AdminValidation.ImagePathMessage}");
+            else if (!HighlightStorage.IsDraftPicture(address) && AdminValidation.ImagePathProblem(address) is { } problem)
+                problems.Add($"{name} picture: {problem}");
         }
         Text(problems, $"{name} picture's description", alt, 200);
     }

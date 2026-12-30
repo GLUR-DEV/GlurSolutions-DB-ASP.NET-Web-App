@@ -157,7 +157,7 @@ else
     @if (Model.AskAboutWarnings)
     {
       <p></p>
-      <label class="use"><input type="checkbox" form="editor" name="WarningsChecked" value="true" /> I have checked it, and it is fine to be public</label>
+      <label class="use"><input type="checkbox" form="editor" name="CheckedTexts" value="@Model.WarnedTexts" /> I have checked it, and it is fine to be public</label>
     }
   </div>
 }

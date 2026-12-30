@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.Options;
@@ -18,6 +19,7 @@ public static class AdminSecurity
     public const string OriginHeader = "X-Origin-Secret";
     public const string StampClaim = "glur:pwstamp";
     public const string LoginAtKey = "glur:login_at";
+    private static readonly object ConnectionAddressKey = new();
     public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(30);
     public static readonly TimeSpan MaxSessionAge = TimeSpan.FromHours(8);
 
@@ -67,7 +69,24 @@ public static class AdminSecurity
         return services;
     }
 
-    /// <summary>Add after UseForwardedHeaders and before UseAuthentication.</summary>
+    /// <summary>Azure App Service and Cloudflare sit in front of the app; their headers make the visitor's address and https
+    /// visible. Anyone can send those headers, so the address that really connected is kept for the Development check below.</summary>
+    public static WebApplication UseProxyHeaders(this WebApplication app)
+    {
+        app.Use((ctx, next) =>
+        {
+            ctx.Items[ConnectionAddressKey] = ctx.Connection.RemoteIpAddress;
+            return next(ctx);
+        });
+
+        var options = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto };
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+        app.UseForwardedHeaders(options);
+        return app;
+    }
+
+    /// <summary>Add after UseProxyHeaders and UseRouting. Includes UseAuthentication and UseAuthorization.</summary>
     public static WebApplication UseAdminSecurity(this WebApplication app)
     {
         var isDevelopment = app.Environment.IsDevelopment();
@@ -93,8 +112,8 @@ public static class AdminSecurity
 
             if (isDevelopment)
             {
-                // Same rule as before: your own computer only.
-                if (ctx.Connection.RemoteIpAddress is not { } remote || !IPAddress.IsLoopback(remote))
+                // Your own computer only, going by the real connection and not by a header.
+                if (ctx.Items[ConnectionAddressKey] is not IPAddress remote || !IPAddress.IsLoopback(remote))
                 {
                     ctx.Response.StatusCode = StatusCodes.Status404NotFound;
                     return;

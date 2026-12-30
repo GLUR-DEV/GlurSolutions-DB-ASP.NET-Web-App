@@ -1,22 +1,23 @@
+using System.Net;
+using System.Net.Sockets;
+
 namespace GlurSolutions.Web.Security;
 
 /// <summary>
-/// Temporary lockout after repeated failed logins: per client IP, plus a looser limit over everyone
-/// (to slow down attacks spread across many addresses).
+/// Temporary lockout after repeated failed logins, per client address. There is no limit over everyone together, because
+/// anybody could use that to lock the admin out; Cloudflare Access is what stops attacks from many addresses.
 /// In memory only: it resets when the app restarts and is not shared between instances.
 /// That is fine for a single App Service instance.
 /// </summary>
 public sealed class LoginThrottle
 {
-    public const int MaxFailuresPerClient = 5;
-    public const int MaxFailuresOverall = 50;
+    public const int MaxAttempts = 5;
     private static readonly TimeSpan Window = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan Lockout = TimeSpan.FromMinutes(15);
-    private const string Overall = "*overall*";
 
     private sealed class Entry
     {
-        public int Failures;
+        public int Attempts;
         public DateTime WindowStartUtc;
         public DateTime LockedUntilUtc;
     }
@@ -24,61 +25,51 @@ public sealed class LoginThrottle
     private readonly Dictionary<string, Entry> _entries = new();
     private readonly object _gate = new();
 
-    public bool IsLocked(string client, out TimeSpan retryAfter)
+    /// <summary>Counts a login attempt. Call it before checking the password, and Reset when the password was right.
+    /// False when the client is locked out: do not check the password then.</summary>
+    public bool TryAttempt(string client, out TimeSpan retryAfter)
     {
         var now = DateTime.UtcNow;
+        var key = KeyFor(client);
         retryAfter = TimeSpan.Zero;
         lock (_gate)
         {
             Prune(now);
-            foreach (var key in new[] { client, Overall })
+            if (!_entries.TryGetValue(key, out var e))
+                _entries[key] = e = new Entry { WindowStartUtc = now };
+
+            if (e.LockedUntilUtc > now)
             {
-                if (_entries.TryGetValue(key, out var e) && e.LockedUntilUtc > now)
-                {
-                    var left = e.LockedUntilUtc - now;
-                    if (left > retryAfter) retryAfter = left;
-                }
+                retryAfter = e.LockedUntilUtc - now;
+                return false;
             }
-            return retryAfter > TimeSpan.Zero;
+
+            if (++e.Attempts >= MaxAttempts)
+            {
+                // The last one: it is still checked, but the next one is not
+                e.LockedUntilUtc = now + Lockout;
+                e.Attempts = 0;
+                e.WindowStartUtc = now;
+            }
+            return true;
         }
     }
 
-    public void RecordFailure(string client)
-    {
-        var now = DateTime.UtcNow;
-        lock (_gate)
-        {
-            Bump(client, MaxFailuresPerClient, now);
-            Bump(Overall, MaxFailuresOverall, now);
-        }
-    }
-
-    /// <summary>Clears this client's failures after a successful login.</summary>
+    /// <summary>Clears this client's attempts after a successful login.</summary>
     public void Reset(string client)
     {
-        lock (_gate) _entries.Remove(client);
+        lock (_gate) _entries.Remove(KeyFor(client));
     }
 
-    private void Bump(string key, int max, DateTime now)
+    // One IPv6 connection usually has a whole /64 network to pick addresses from, so the network counts as one client
+    private static string KeyFor(string client)
     {
-        if (!_entries.TryGetValue(key, out var e))
-            _entries[key] = e = new Entry { WindowStartUtc = now };
-
-        if (now - e.WindowStartUtc > Window)
-        {
-            e.Failures = 0;
-            e.WindowStartUtc = now;
-        }
-
-        e.Failures++;
-        if (e.Failures >= max)
-        {
-            e.LockedUntilUtc = now + Lockout;
-            e.Failures = 0;
-            e.WindowStartUtc = now;
-        }
+        if (!IPAddress.TryParse(client, out var ip)) return client;
+        if (ip.IsIPv4MappedToIPv6) return ip.MapToIPv4().ToString();
+        return ip.AddressFamily == AddressFamily.InterNetworkV6 ? Convert.ToHexString(ip.GetAddressBytes(), 0, 8) : ip.ToString();
     }
 
+    // Forgets clients that are not locked out and whose attempts are too old to count
     private void Prune(DateTime now)
     {
         var stale = _entries

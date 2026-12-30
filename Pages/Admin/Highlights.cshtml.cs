@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using GlurSolutions.Web.Data;
 using GlurSolutions.Web.Data.Entities;
@@ -17,8 +19,11 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
     [BindProperty] public List<HighlightRow> Highlights { get; set; } = [];
     [BindProperty] public List<MilestoneRow> Milestones { get; set; } = [];
     [BindProperty] public SuggestionSet Suggestions { get; set; } = new();
-    /// <summary>The admin has read the sensitive-information warnings and wants to publish anyway.</summary>
-    [BindProperty] public bool WarningsChecked { get; set; }
+    /// <summary>The texts the admin was warned about and ticked as fine to be public (see TextId). It only covers those exact
+    /// texts, so anything sensitive that is typed afterwards gets a warning of its own.</summary>
+    [BindProperty] public string? CheckedTexts { get; set; }
+    /// <summary>What ticking the box on this page confirms.</summary>
+    public string WarnedTexts { get; private set; } = "";
 
     /// <summary>What the page was opened with (see CurrentStamp). Sent back with the form, so that an old tab cannot replace
     /// or delete something newer.</summary>
@@ -239,17 +244,24 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
                 Errors.AddRange(HighlightRules.Check(m).Select(p => $"Milestone {i + 1}{Name(m.Version)}: {p}"));
         Errors.AddRange(HighlightRules.Check(posted.Suggestions).Select(p => $"Project details: {p}"));
 
-        if (Errors.Count == 0 && !WarningsChecked)
+        if (Errors.Count == 0)
         {
-            foreach (var h in highlights)
-                if (SensitiveText.Find(h.PublicText) is { Count: > 0 } found)
-                    Errors.Add($"Highlight{Name(h.Title)} contains {string.Join(" and ", found)}.");
-            foreach (var m in milestones)
-                if (SensitiveText.Find([m.Text]) is { Count: > 0 } found)
-                    Errors.Add($"Milestone{Name(m.Version)} contains {string.Join(" and ", found)}.");
-            if (SensitiveText.Find(TickedText(posted.Suggestions)) is { Count: > 0 } inDetails)
-                Errors.Add($"The suggested project details contain {string.Join(" and ", inDetails)}.");
-            AskAboutWarnings = Errors.Count > 0;
+            var warnings = new List<(string Id, string Message)>();
+            void Warn(string start, IEnumerable<string?> texts)
+            {
+                if (SensitiveText.Find(texts) is { Count: > 0 } found) warnings.Add((TextId(texts), $"{start} {string.Join(" and ", found)}."));
+            }
+            foreach (var h in highlights) Warn($"Highlight{Name(h.Title)} contains", h.PublicText);
+            foreach (var m in milestones) Warn($"Milestone{Name(m.Version)} contains", [m.Text]);
+            Warn("The suggested project details contain", TickedText(posted.Suggestions));
+
+            var alreadyChecked = (CheckedTexts ?? "").Split(',');
+            if (warnings.Any(w => !alreadyChecked.Contains(w.Id)))
+            {
+                Errors.AddRange(warnings.Select(w => w.Message));
+                WarnedTexts = string.Join(",", warnings.Select(w => w.Id));
+                AskAboutWarnings = true;
+            }
         }
 
         // Last, once nothing else can stop it: the ticked pictures leave the private container
@@ -402,7 +414,7 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
             .Concat(Project.Highlights.SelectMany(h => new[] { (Url: h.ImagePath, Alt: h.ImageAlt), (Url: h.BeforeImagePath, Alt: h.BeforeImageAlt) }))
             .Append((Url: Project.CoverImagePath, Alt: Project.CoverAlt))
             .Concat(slides.Select(s => (Url: s.ImagePath, Alt: s.ImageAlt)))
-            .Where(p => p.Url is not null && p.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && AdminValidation.ImagePathOk(p.Url))
+            .Where(p => p.Url is not null && p.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) && AdminValidation.ImagePathProblem(p.Url) is null)
             .DistinctBy(p => p.Url).Select(p => (p.Url!, p.Alt)).ToList();
         return Page();
     }
@@ -463,6 +475,10 @@ public class HighlightsModel(AppDbContext db, HighlightStorage storage) : AdminP
         foreach (var id in add.Where(id => !has.Contains(id)))
             Project.ProjectTechnologies.Add(new ProjectTechnology { TechnologyId = id });
     }
+
+    // Identifies a text by its contents: change one letter and it is a different text
+    private static string TextId(IEnumerable<string?> texts) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(texts))));
 
     private static IEnumerable<string?> TickedText(SuggestionSet set) =>
     [

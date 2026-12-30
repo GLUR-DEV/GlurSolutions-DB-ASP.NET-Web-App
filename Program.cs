@@ -1,7 +1,6 @@
 using GlurSolutions.Web;
 using GlurSolutions.Web.Data;
 using GlurSolutions.Web.Security;
-using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Cryptography;
@@ -47,17 +46,10 @@ if (connectionStringBuilder.ConnectTimeout < 60) connectionStringBuilder.Connect
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(connectionStringBuilder.ConnectionString, sql => sql.EnableRetryOnFailure()));
 
-// Azure App Service / Cloudflare sit in front of the app; this makes the real visitor IP and https visible
-builder.Services.Configure<ForwardedHeadersOptions>(options =>
-{
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    options.KnownIPNetworks.Clear();
-    options.KnownProxies.Clear();
-});
-
 var app = builder.Build();
 
-app.UseForwardedHeaders();
+// First, so that everything after it sees the visitor's address and https (see Security/AdminSecurity.cs)
+app.UseProxyHeaders();
 
 // While developing, create/update the database on start-up.
 // In production run migrations deliberately (dotnet ef database update) instead of on start-up.

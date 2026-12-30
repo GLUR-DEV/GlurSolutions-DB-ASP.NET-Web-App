@@ -88,13 +88,22 @@ public sealed class AdminApp : IAsyncLifetime
     public Task<int> ProjectIdAsync(string slug) => UseDbAsync(db => db.Projects.Where(p => p.Slug == slug).Select(p => p.Id).SingleAsync());
     public Task<DateTime?> PendingAsync() => UseDbAsync(db => db.SiteStates.Select(s => s.PendingSinceUtc).SingleAsync());
 
-    /// <summary>A browser that is signed in.</summary>
-    public async Task<AdminBrowser> SignInAsync(WebApplicationFactory<Program>? factory = null)
+    public static (string, string)[] Login(string password = Password) => [("Input.Username", Username), ("Input.Password", password)];
+
+    /// <summary>A browser that is not signed in, at an address of its own if one is given.</summary>
+    public AdminBrowser Open(WebApplicationFactory<Program>? factory = null, string? address = null)
     {
         var client = (factory ?? _factory).CreateClient(new() { BaseAddress = new Uri("https://localhost") });
         client.DefaultRequestHeaders.Add(AdminSecurity.OriginHeader, OriginSecret);
-        var browser = new AdminBrowser(client);
-        var page = await browser.SubmitAsync("/Admin/Login", "/Admin/Login", ("Input.Username", Username), ("Input.Password", Password));
+        if (address is not null) client.DefaultRequestHeaders.Add("X-Client-Ip", address);
+        return new AdminBrowser(client);
+    }
+
+    /// <summary>A browser that is signed in.</summary>
+    public async Task<AdminBrowser> SignInAsync(WebApplicationFactory<Program>? factory = null)
+    {
+        var browser = Open(factory);
+        var page = await browser.SubmitAsync("/Admin/Login", "/Admin/Login", Login());
         Assert.Contains("Sign out", page);
         return browser;
     }
@@ -111,14 +120,19 @@ public sealed class AdminBrowser(HttpClient client)
     }
 
     /// <summary>Submits a form from a page that was opened earlier, like a tab that stayed open.</summary>
-    public async Task<string> PostAsync(string openPage, string action, params (string Name, string Value)[] fields)
+    public Task<string> PostAsync(string openPage, string action, params (string Name, string Value)[] fields) =>
+        ReadAsync(SendAsync(openPage, action, fields));
+
+    /// <summary>The same, for when the answer may be an error.</summary>
+    public Task<HttpResponseMessage> SendAsync(string openPage, string action, params (string Name, string Value)[] fields)
     {
         var form = fields.Append(("__RequestVerificationToken", Hidden(openPage, "__RequestVerificationToken")))
             .Append(("Stamp", Hidden(openPage, "Stamp"))).Select(f => KeyValuePair.Create(f.Item1, f.Item2));
-        return await ReadAsync(client.PostAsync(action, new FormUrlEncodedContent(form)));
+        return client.PostAsync(action, new FormUrlEncodedContent(form));
     }
 
-    private static string Hidden(string page, string name) =>
+    /// <summary>The value of a field on a page.</summary>
+    public static string Hidden(string page, string name) =>
         Regex.Match(page, $"name=\"{name}\"[^>]*value=\"([^\"]*)\"").Groups[1].Value;
 
     private static async Task<string> ReadAsync(Task<HttpResponseMessage> request)
